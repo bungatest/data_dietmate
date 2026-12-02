@@ -43,6 +43,7 @@ class RecipeDetail(BaseModel):
     ingredients: list[str] = Field(default_factory=list)
     instructions: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    url: str | None = None
 
 
 class NutritionValues(BaseModel):

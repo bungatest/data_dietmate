@@ -7,7 +7,7 @@ Backend layanan nutrisi dan validasi meal plan untuk **DietMate AI**.
 - `GET /health` — Health check status server.
 - `POST /nutrition/calculate` — Menghitung BMI, BMR (Mifflin-St Jeor), TDEE (PAL), target kalori harian, serta target makronutrien dalam gram.
 - `POST /nutrition/validate` — Memvalidasi meal plan dengan menghitung ulang nutrisi langsung dari database PostgreSQL (`recipes`), memeriksa hard constraint (`recipe_id`, porsi, dan alergen melalui pencocokan teks pada `bahan_bahan`), serta soft constraint (toleransi deviasi nutrisi `±10%` dan batas pengulangan resep maksimal `2` kali).
-- `POST /mealplan/generate` — Endpoint stub/placeholder yang menyusun meal plan bebas alergen dari tabel `recipes`, memvalidasinya, dan menyimpannya ke tabel `meal_plans` PostgreSQL.
+- `POST /api/v1/meal-plans/generate` — Menyusun meal plan dari tabel `recipes`, menerapkan filter alergi, menghitung nutrisi dan validasi; mendukung generator database default atau pemeringkatan RAG+Qwen opsional.
 - `GET /mealplan/{id}` — Mengambil hasil meal plan tersimpan dari tabel `meal_plans`.
 
 ---
@@ -26,42 +26,94 @@ Backend layanan nutrisi dan validasi meal plan untuk **DietMate AI**.
 
 ## Setup & Menjalankan Server
 
-1. Pastikan berada di folder `backend/` dan virtual environment `.venv` sudah terpasang dependensi:
-   ```powershell
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-2. Salin `.env.example` menjadi `.env` (jika belum ada) dan sesuaikan kredensial PostgreSQL (`dietmate_db`):
-   ```env
-   DATABASE_URL=postgresql://postgres:password@localhost:5432/dietmate_db
-   ```
-   Pastikan service PostgreSQL berjalan. Tabel database dibuat otomatis saat FastAPI pertama kali dijalankan (`init_db()`), atau dapat dibuat dengan perintah loader resep di bawah.
+Jalankan perintah berikut dari root repository untuk menyiapkan virtual
+environment bersama:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+Set-Location backend
+```
+
+Salin `.env.example` menjadi `.env` (jika belum ada) dan sesuaikan kredensial
+PostgreSQL (`dietmate_db`):
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+```env
+DATABASE_URL=postgresql://postgres:password@localhost:5432/dietmate_db
+```
+
+Pastikan service PostgreSQL berjalan. Tabel database dibuat otomatis saat
+FastAPI pertama kali dijalankan (`init_db()`), atau dapat dibuat dengan perintah
+loader resep di bawah.
 
 ### Memuat data resep
 
 Loader membaca `dataset/cleaned_recipes.csv` dari root project, membuat tabel yang belum ada, lalu memasukkan atau memperbarui resep berdasarkan `recipe_id`. Jalankan dari folder `backend/`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.db.load_recipes
+python -m app.db.load_recipes
 ```
 
 Untuk memakai CSV di lokasi lain, berikan path secara eksplisit:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.db.load_recipes --csv "D:\path\ke\cleaned_recipes.csv"
+python -m app.db.load_recipes --csv "D:\path\ke\cleaned_recipes.csv"
 ```
-3. Jalankan server FastAPI:
+
+Jalankan server FastAPI dari folder `backend/`:
+
+```powershell
+python -m uvicorn app.main:app --reload
+```
+
+Akses dokumentasi interaktif di `http://localhost:8000/docs`.
+
+### Mengaktifkan RAG (BGE-M3 + Qwen 2.5)
+
+Mode default tetap `stub` agar backend dapat berjalan tanpa Ollama atau model
+embedding. Untuk mengaktifkan RAG:
+
+1. Install dependency model dari folder `backend/`:
    ```powershell
-   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+   python -m pip install -r requirements-rag.txt
    ```
-4. Akses dokumentasi interaktif:
-   - Swagger UI: `http://localhost:8000/docs`
-   - ReDoc: `http://localhost:8000/redoc`
+2. Pastikan resep dari `dataset/cleaned_recipes.csv` sudah dimuat ke PostgreSQL
+   dan Ollama berjalan dengan model tersedia:
+   ```powershell
+   ollama pull qwen2.5
+   ```
+3. Aktifkan konfigurasi berikut di `backend/.env`:
+   ```env
+   RAG_ENABLED=true
+   RAG_EMBEDDING_MODEL=BAAI/bge-m3
+   RAG_LLM_MODEL=qwen2.5
+   RAG_OLLAMA_HOST=http://localhost:11434
+   RAG_CHROMA_PATH=chroma_db
+   ```
+4. Restart FastAPI dan buat meal plan melalui frontend atau
+   `POST /api/v1/meal-plans/generate`.
+
+RAG memakai BGE-M3 dan ChromaDB untuk retrieval, kemudian Qwen hanya mengurutkan
+ID resep dari hasil retrieval. Backend tetap menjadi sumber kebenaran untuk
+resep, alergi, porsi, nutrisi, dan validasi. Koleksi ChromaDB disinkronkan dari
+tabel `recipes` secara lazy saat request RAG pertama. Jika Ollama atau model
+tidak tersedia, API mengembalikan HTTP 503; tidak ada fallback diam-diam.
+
+Dependency model juga dapat dipakai untuk uji retrieval standalone melalui
+`python ..\rag\RAG.py` dari folder `backend/`; command tersebut membaca CSV
+bersih tanpa PostgreSQL.
 
 ---
 
 ## Menjalankan Pengujian (Pytest)
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -v
+Set-Location ..
+python -m pytest backend\tests -v
 ```
 

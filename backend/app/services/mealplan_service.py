@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 import re
 import time
 from uuid import uuid4
@@ -28,6 +29,7 @@ from app.schemas.user import UserProfile
 from app.services.generation_log_service import GenerationTrace, record_generation
 from app.services.nutrition_service import calculate_user_nutrition
 from app.services.profile_service import upsert_profile
+from app.services.rag_service import rank_recipes_for_slots
 from app.services.validation_service import (
     RecipeData,
     find_matching_allergens,
@@ -118,6 +120,7 @@ def _build_recipe_detail(recipe: Recipe) -> RecipeDetail:
         ingredients=ingredients or ["Bahan makanan segar sesuai takaran porsi"],
         instructions=instructions or ["Masak hingga matang dan sajikan hangat."],
         tags=tags,
+        url=recipe.url,
     )
 
 
@@ -215,6 +218,7 @@ def _build_slot_pools(
     category_by_id: dict[str, str | None],
     slot_targets: list[float],
     preferences: list[str],
+    ranked_recipe_ids: dict[str, list[str]] | None = None,
 ) -> dict[str, list[RecipeData]]:
     """Menyusun kandidat resep terurut per waktu makan."""
     pools: dict[str, list[RecipeData]] = {}
@@ -224,8 +228,11 @@ def _build_slot_pools(
             # Fallback: dataset tidak punya kategori yang cocok, gunakan semua resep aman.
             candidates = list(safe_recipes)
         preferred = PREFERRED_CATEGORIES.get(slot, frozenset())
+        ranked_ids = (ranked_recipe_ids or {}).get(slot, [])
+        rank_by_id = {recipe_id: index for index, recipe_id in enumerate(ranked_ids)}
         candidates.sort(
             key=lambda r, t=target, p=preferred: (
+                rank_by_id.get(r.recipe_id, len(rank_by_id)),
                 -_preference_score(r, preferences),
                 0 if _normalize_category(category_by_id.get(r.recipe_id)) in p else 1,
                 abs(float(r.kalori_kkal or 0.0) - t),
@@ -243,10 +250,10 @@ def generate_meal_plan(
 ) -> MealPlanResponse:
     """Titik masuk generate meal plan: simpan profil, jalankan generator, catat generation_logs.
 
-    Saat RAG tersedia (Phase 3), generator RAG dipanggil di sini dengan fallback ke stub.
+    RAG opsional memilih urutan kandidat; backend tetap menghitung porsi dan memvalidasi menu.
     """
     request_payload = request.model_dump(mode="json", exclude_none=True)
-    trace = GenerationTrace(source="stub")
+    trace = GenerationTrace(source="rag" if settings.RAG_ENABLED else "stub")
     started = time.perf_counter()
 
     def _elapsed_ms() -> int:
@@ -317,6 +324,36 @@ def generate_meal_plan_stub(
 
     slot_targets = _slot_calorie_targets(user_target.target_calories)
     pools = _build_slot_pools(safe_recipes, category_by_id, slot_targets, user_profile.preferences)
+    if settings.RAG_ENABLED:
+        queries_by_slot = {
+            slot: (
+                f"Resep {slot} sekitar {target:.0f} kkal per porsi; "
+                f"tujuan diet {user_profile.diet_goal}; "
+                f"preferensi makanan: {', '.join(user_profile.preferences) or 'tidak ada'}."
+            )
+            for slot, target in zip(MEAL_SLOTS, slot_targets)
+        }
+        rag_result = rank_recipes_for_slots(
+            all_recipes=all_recipes,
+            candidates_by_slot={
+                slot: [orm_recipe_map[recipe.recipe_id] for recipe in pools[slot]]
+                for slot in MEAL_SLOTS
+            },
+            queries_by_slot=queries_by_slot,
+        )
+        pools = _build_slot_pools(
+            safe_recipes,
+            category_by_id,
+            slot_targets,
+            user_profile.preferences,
+            ranked_recipe_ids=rag_result.ranked_recipe_ids,
+        )
+        if trace is not None:
+            trace.retrieval_query = json.dumps(queries_by_slot, ensure_ascii=False)
+            trace.retrieved_recipes = rag_result.retrieved_recipes
+            trace.llm_model = rag_result.model
+            trace.prompt = rag_result.prompt
+            trace.llm_raw_output = rag_result.raw_output
     cursors: dict[str, int] = {slot: 0 for slot in pools}
     usage_counter: dict[str, int] = {r.recipe_id: 0 for r in safe_recipes}
     max_repeats = settings.MAX_RECIPE_REPEATS
@@ -415,7 +452,7 @@ def generate_meal_plan_stub(
     # created_at diisi dari aplikasi (presisi mikrodetik) agar urutan "plan terbaru" selalu pasti.
     created_at = datetime.now(timezone.utc)
     now_iso = created_at.isoformat()
-    source = "stub"
+    source = trace.source if trace is not None else ("rag" if settings.RAG_ENABLED else "stub")
 
     response = MealPlanResponse(
         plan_id=plan_id,

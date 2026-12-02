@@ -1,62 +1,81 @@
+# DietMate RAG
 
-# DietMate AI - RAG Module
+Modul retrieval untuk memilih resep DietMate dari dataset utama. Sumber data
+adalah tabel PostgreSQL `recipes`, yang diisi dari
+`dataset/cleaned_recipes.csv` menggunakan loader backend. RAG tidak lagi memakai
+contoh resep hardcode.
 
-Modul Retrieval-Augmented Generation (RAG) DietMate AI.
+## Integrasi aplikasi
 
-## Teknologi
-- Embedding: BAAI/bge-m3
-- Vector Database: ChromaDB
-- Framework: LangChain
-- LLM: Qwen 2.5
-- LLM Runtime: Ollama
+- BGE-M3 membuat embedding resep dan menyimpannya secara persisten di koleksi
+  ChromaDB `dietmate_recipes`.
+- Retrieval dibatasi ke resep yang sudah lolos filter alergi dan preferensi
+  backend. ID resep tetap diverifikasi terhadap daftar kandidat tersebut.
+- Qwen 2.5 hanya mengurutkan ID resep yang diambil; backend yang menghitung
+  porsi, nutrisi, melakukan validasi meal plan, dan menyusun response API.
+- Endpoint tetap `POST /api/v1/meal-plans/generate` dengan bentuk response yang
+  dipakai frontend. Frontend menampilkan label `AI · RAG` dan URL sumber resep
+  jika tersedia.
 
-## Persyaratan
-- Python 3.10 atau lebih baru
-- Ollama sudah terinstal
-- Model Qwen 2.5 tersedia di Ollama
+## Menjalankan RAG dengan backend
 
-## Instalasi
-
-Buat virtual environment:
-
-```bash
-python -m venv .venv
-```
-
-Aktifkan virtual environment di Windows:
+Siapkan environment dan dependency dari root repository, lalu pindah ke
+`backend/`:
 
 ```powershell
-.venv\Scripts\Activate.ps1
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements-rag.txt
+cd backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Install dependency:
+Pastikan PostgreSQL aktif dan konfigurasi database di `backend/.env` benar.
+Muat dataset bersih ke PostgreSQL:
 
-```bash
-pip install -r requirements.txt
+```powershell
+python -m app.db.load_recipes
 ```
 
-Unduh model Qwen:
+Install dan jalankan Ollama, lalu unduh Qwen:
 
-```bash
+```powershell
 ollama pull qwen2.5
 ```
 
-## Menjalankan prototipe
+Atur `RAG_ENABLED=true` di `backend/.env`. Model dan path default:
 
-```bash
-python RAG.py
+```env
+RAG_EMBEDDING_MODEL=BAAI/bge-m3
+RAG_LLM_MODEL=qwen2.5
+RAG_OLLAMA_HOST=http://localhost:11434
+RAG_CHROMA_PATH=chroma_db
+RAG_RETRIEVAL_K=5
 ```
 
-Pada penggunaan pertama, model embedding BGE-M3 akan diunduh secara otomatis jika belum tersedia secara lokal.
+Jalankan API dari folder `backend/`:
 
-## Catatan pengembangan
+```powershell
+python -m uvicorn app.main:app --reload
+```
 
-Versi saat ini masih berupa prototipe awal:
-- Data resep masih menggunakan empat contoh resep hardcode.
-- Retrieval mengambil dua resep paling relevan.
-- ChromaDB belum menggunakan persistent storage.
-- Belum terhubung dengan dataset utama DietMate.
-- Belum tersedia API FastAPI.
-- Output LLM masih berupa teks.
+Frontend Next.js memakai endpoint generate yang sama. Pastikan
+`NEXT_PUBLIC_API_BASE_URL` mengarah ke backend dan
+`NEXT_PUBLIC_USE_MOCK_API` tidak disetel ke `true`.
 
-Pengembangan berikutnya mencakup integrasi dataset resep, persistent vector database, retrieval berdasarkan profil pengguna, dan integrasi backend FastAPI.
+Pada request pertama, BGE-M3 diunduh bila belum ada di cache dan resep dari
+PostgreSQL diindeks ke ChromaDB. Bila Ollama/model tidak tersedia atau output
+LLM tidak valid, backend mengembalikan error alih-alih menyajikan hasil yang
+seolah-olah dibuat RAG.
+
+## Uji retrieval dan ranking
+
+Dengan dependency RAG terpasang, Ollama berjalan, dan model sudah tersedia:
+
+```powershell
+python ..\rag\RAG.py
+```
+
+Perintah ini membaca `dataset/cleaned_recipes.csv`, mengambil kandidat resep,
+dan menampilkan ranking ID dari Qwen. Command ini tidak memerlukan PostgreSQL;
+endpoint aplikasi tetap menggunakan resep dari PostgreSQL.

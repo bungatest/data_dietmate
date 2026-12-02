@@ -42,6 +42,8 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
     );
   }
 
+  const sourceUrl = recipe.url && /^https?:\/\//i.test(recipe.url) ? recipe.url : null;
+
   return (
     <main className="min-h-dvh bg-[#F7F9F8]">
       <AppHeader title="Detail Resep" backHref="/dashboard" />
@@ -95,6 +97,17 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
             ))}
           </ol>
         </section>
+
+        {sourceUrl && (
+          <a
+            href={sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block text-center text-xs font-semibold text-dietmate-dark underline"
+          >
+            Lihat sumber resep
+          </a>
+        )}
 
         <Link href="/dashboard" className="block rounded-2xl bg-dietmate-dark py-3 text-center text-xs font-semibold text-white">
           Kembali ke Meal Plan

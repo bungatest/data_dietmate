@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, decode_access_token
 from app.db.database import _add_missing_columns
 from app.models.recipe import Recipe
-from app.services.mealplan_service import _split_ingredients, _split_instructions
+from app.schemas.mealplan import RecipeDetail
+from app.services.mealplan_service import (
+    _build_recipe_detail,
+    _split_ingredients,
+    _split_instructions,
+)
+from app.services.rag_service import RagResult, RagServiceError
 from app.services.validation_service import RecipeData, find_matching_allergens
 
 PROFILE = {
@@ -82,6 +88,70 @@ def test_main_meals_skip_drink_and_sauce_categories(client: TestClient, db_sessi
     ids = _recipe_ids(res.json())
     assert "RCP_9001" not in ids
     assert "RCP_9002" not in ids
+
+
+def test_rag_uses_only_backend_filtered_candidates(client: TestClient, monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.RAG_ENABLED", True)
+
+    def fake_rank_recipes(*, all_recipes, candidates_by_slot, queries_by_slot):
+        assert all_recipes
+        assert set(candidates_by_slot) == {"breakfast", "lunch", "dinner"}
+        assert all(
+            "RCP_0003" not in {recipe.recipe_id for recipe in candidates}
+            for candidates in candidates_by_slot.values()
+        )
+        assert set(queries_by_slot) == {"breakfast", "lunch", "dinner"}
+        ranked = {
+            slot: [recipe.recipe_id for recipe in candidates]
+            for slot, candidates in candidates_by_slot.items()
+        }
+        return RagResult(ranked, [], "prompt", '{"ranked": true}', "qwen2.5")
+
+    monkeypatch.setattr(
+        "app.services.mealplan_service.rank_recipes_for_slots",
+        fake_rank_recipes,
+    )
+    response = client.post(
+        "/api/v1/meal-plans/generate",
+        json=_payload(allergies=["shellfish_free"], duration_days=1),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["source"] == "rag"
+    assert "RCP_0003" not in _recipe_ids(response.json())
+
+
+def test_rag_runtime_failure_is_returned_as_service_unavailable(client: TestClient, monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.RAG_ENABLED", True)
+
+    def fail_rag(**_kwargs):
+        raise RagServiceError("Ollama belum tersedia.")
+
+    monkeypatch.setattr("app.services.mealplan_service.rank_recipes_for_slots", fail_rag)
+    response = client.post(
+        "/api/v1/meal-plans/generate",
+        json=_payload(duration_days=1),
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Ollama belum tersedia."
+
+
+def test_recipe_detail_preserves_dataset_source_url():
+    recipe = Recipe(
+        recipe_id="RCP_0042",
+        nama_masakan="Tumis Tempe",
+        kategori="Hidangan Utama",
+        jumlah_porsi=2,
+        bahan_bahan="- 100 g tempe",
+        cara_memasak="1. Tumis hingga matang.",
+        url="https://example.test/tumis-tempe",
+    )
+
+    detail = _build_recipe_detail(recipe)
+
+    assert isinstance(detail, RecipeDetail)
+    assert detail.url == "https://example.test/tumis-tempe"
 
 
 # ---------- Parsing bahan & langkah format dataset ----------

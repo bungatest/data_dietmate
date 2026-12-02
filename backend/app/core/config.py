@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -31,7 +32,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
 
     # CORS (integrasi frontend Next.js)
-    CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # Standar BMI:
     # - "kemenkes" (default): klasifikasi IMT Kementerian Kesehatan RI
@@ -43,6 +44,15 @@ class Settings(BaseSettings):
     # Parameter validasi meal plan
     NUTRITION_TOLERANCE_PCT: float = 10.0
     MAX_RECIPE_REPEATS: int = 2
+
+    # RAG dinonaktifkan secara default agar backend tetap dapat berjalan tanpa model lokal.
+    RAG_ENABLED: bool = False
+    RAG_EMBEDDING_MODEL: str = "BAAI/bge-m3"
+    RAG_LLM_MODEL: str = "qwen2.5"
+    RAG_OLLAMA_HOST: str = "http://localhost:11434"
+    RAG_CHROMA_PATH: str = "chroma_db"
+    RAG_RETRIEVAL_K: int = Field(default=5, ge=1, le=20)
+    RAG_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE),

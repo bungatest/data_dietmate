@@ -5,6 +5,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.dependencies import get_current_user, get_current_user_optional, get_db
 from app.models.user import User
 from app.schemas.mealplan import MealPlanResponse, UnifiedMealPlanRequest
+from app.services.rag_service import RagServiceError
 from app.services.mealplan_service import (
     generate_meal_plan as run_generate_meal_plan,
     get_latest_meal_plan,
@@ -36,6 +37,11 @@ async def generate_meal_plan(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except RagServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
 
