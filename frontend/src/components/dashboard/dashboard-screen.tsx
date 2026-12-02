@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { Icon } from "@/components/ui/icon";
+import { RecipeImage } from "@/components/recipes/recipe-image";
 import { BottomNavigation } from "@/components/navigation/bottom-navigation";
 import { getCurrentUser, getMealPlan, getProfile } from "@/lib/storage/session";
 import type { MealPlanResponse } from "@/types/dietmate";
@@ -123,9 +124,11 @@ export function DashboardScreen() {
               href={`/resep/${meal.recipe.id}`}
               className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3 transition hover:border-[#B8D7C3]"
             >
-              <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
-                <Icon name="utensils" size={25} />
-              </div>
+              <RecipeImage
+                recipe={meal.recipe}
+                className="h-[62px] w-[62px] rounded-xl"
+                iconSize={25}
+              />
               <div className="min-w-0 flex-1">
                 <p className="text-[8px] font-semibold tracking-wide text-dietmate-accent">{MEAL_LABELS[meal.meal_type]}</p>
                 <h3 className="mt-1 truncate text-[11px] font-bold text-gray-800">{meal.recipe.name}</h3>

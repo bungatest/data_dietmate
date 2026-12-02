@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/ui/app-header";
 import { Icon } from "@/components/ui/icon";
+import { RecipeImage } from "@/components/recipes/recipe-image";
 import { getMealPlan } from "@/lib/storage/session";
 import type { Recipe } from "@/types/dietmate";
 
@@ -46,9 +47,11 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
     <main className="min-h-dvh bg-[#F7F9F8]">
       <AppHeader title="Detail Resep" backHref="/dashboard" />
       <div className="space-y-5 px-5 pb-8 pt-5">
-        <div className="flex h-44 items-center justify-center rounded-[24px] bg-dietmate-light text-dietmate-dark">
-          <Icon name="utensils" size={58} />
-        </div>
+        <RecipeImage
+          recipe={recipe}
+          className="h-44 w-full rounded-[24px]"
+          iconSize={58}
+        />
         <section>
           <div className="mb-2 flex flex-wrap gap-2">
             {recipe.tags.map((tag) => (
