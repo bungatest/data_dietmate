@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/ui/app-header";
 import { Icon } from "@/components/ui/icon";
+import { RecipeImage } from "@/components/recipes/recipe-image";
 import { BottomNavigation } from "@/components/navigation/bottom-navigation";
 import { getCurrentUser, getMealPlan, getProfile } from "@/lib/storage/session";
 import type { MealPlanResponse, MealType } from "@/types/dietmate";
@@ -174,9 +175,11 @@ export function PlanScreen() {
                           href={`/resep/${meal.recipe.id}?hari=${day.day_number}`}
                           className="flex gap-3 rounded-xl p-1 transition hover:bg-dietmate-light"
                         >
-                          <div className="flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
-                            <Icon name="utensils" size={24} />
-                          </div>
+                          <RecipeImage
+                            recipe={meal.recipe}
+                            className="h-[60px] w-[60px] rounded-xl"
+                            iconSize={24}
+                          />
                           <div className="min-w-0 flex-1 py-0.5">
                             <h3 className="text-xs font-bold text-gray-800">{meal.recipe.name}</h3>
                             <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-gray-500">{meal.recipe.description}</p>

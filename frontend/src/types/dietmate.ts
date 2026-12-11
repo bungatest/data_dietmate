@@ -57,6 +57,7 @@ export interface Recipe {
   instructions: string[];
   tags: string[];
   url?: string | null;
+  image_url?: string;
 }
 
 export interface PlannedMeal {
