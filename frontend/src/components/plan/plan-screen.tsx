@@ -16,7 +16,6 @@ const MEAL_LABELS: Record<MealType, string> = {
 };
 
 const SOURCE_LABELS: Record<MealPlanResponse["source"], string> = {
-  mock: "MODE DEMO",
   stub: "DATABASE",
   rag: "AI · RAG"
 };
@@ -91,9 +90,10 @@ export function PlanScreen() {
           </div>
         </section>
 
-        {plan.source === "mock" && (
-          <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] leading-4 text-amber-800">
-            <strong>Data simulasi.</strong> Menu dan nutrisi pada halaman ini hanya contoh untuk pengembangan UI. Belum diambil dari dataset maupun pipeline RAG.
+        {plan.note && (
+          <section className="rounded-xl border border-gray-200 bg-white p-3">
+            <p className="mb-1 text-[10px] font-bold text-gray-700">Alasan pemilihan menu</p>
+            <p className="text-[10px] leading-4 text-gray-500">{plan.note}</p>
           </section>
         )}
 
@@ -154,28 +154,46 @@ export function PlanScreen() {
             </section>
 
             <section className="space-y-3">
-              {day.meals.map((meal) => (
-                <Link
-                  key={`${day.day_number}-${meal.recipe.id}-${meal.meal_type}`}
-                  href={`/resep/${meal.recipe.id}`}
-                  className="flex gap-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm transition hover:border-[#A8CBB6]"
-                >
-                  <div className="flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
-                    <Icon name="utensils" size={27} />
-                  </div>
-                  <div className="min-w-0 flex-1 py-0.5">
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-dietmate-accent">
-                      {MEAL_LABELS[meal.meal_type]}
-                    </p>
-                    <h3 className="mt-1 text-xs font-bold text-gray-800">{meal.recipe.name}</h3>
-                    <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-gray-500">{meal.recipe.description}</p>
-                    <div className="mt-2 flex items-center justify-between text-[9px] text-gray-500">
-                      <span>{meal.nutrition.calories_kcal} kcal</span>
-                      <span className="flex items-center gap-1 text-dietmate-dark">Detail resep <Icon name="chevron-right" size={12} /></span>
+              {/* Satu kartu per waktu makan: resep utama + makanan pokok (bila ada), masing-masing dengan porsinya. */}
+              {(Object.keys(MEAL_LABELS) as MealType[]).map((mealType) => {
+                const items = day.meals.filter((meal) => meal.meal_type === mealType);
+                if (items.length === 0) return null;
+                const kcal = items.reduce((sum, meal) => sum + meal.nutrition.calories_kcal, 0);
+                return (
+                  <div key={mealType} className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-[9px] font-semibold uppercase tracking-wide text-dietmate-accent">
+                        {MEAL_LABELS[mealType]}
+                      </p>
+                      <p className="text-[9px] font-semibold text-gray-500">{Math.round(kcal)} kcal</p>
+                    </div>
+                    <div className="space-y-2">
+                      {items.map((meal) => (
+                        <Link
+                          key={meal.recipe.id}
+                          href={`/resep/${meal.recipe.id}?hari=${day.day_number}`}
+                          className="flex gap-3 rounded-xl p-1 transition hover:bg-dietmate-light"
+                        >
+                          <div className="flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
+                            <Icon name="utensils" size={24} />
+                          </div>
+                          <div className="min-w-0 flex-1 py-0.5">
+                            <h3 className="text-xs font-bold text-gray-800">{meal.recipe.name}</h3>
+                            <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-gray-500">{meal.recipe.description}</p>
+                            <div className="mt-1 flex items-center justify-between text-[9px] text-gray-500">
+                              <span>
+                                <span className="font-semibold text-dietmate-dark">{meal.servings.toLocaleString("id-ID")} porsi</span>
+                                {" · "}{meal.nutrition.calories_kcal} kcal
+                              </span>
+                              <span className="flex items-center gap-1 text-dietmate-dark">Detail resep <Icon name="chevron-right" size={12} /></span>
+                            </div>
+                          </div>
+                        </Link>
+                      ))}
                     </div>
                   </div>
-                </Link>
-              ))}
+                );
+              })}
             </section>
           </>
         )}

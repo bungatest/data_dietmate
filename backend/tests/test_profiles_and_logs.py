@@ -3,8 +3,10 @@
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.generation_log import GenerationLog
 from app.models.user_profile import UserProfileRecord
+from app.rag import AIServiceError
 
 PROFILE = {
     "age": 30,
@@ -135,7 +137,7 @@ def test_successful_generation_is_logged(client: TestClient, db_session: Session
     assert len(logs) == 1
     log = logs[0]
     assert log.status == "success"
-    assert log.source == "stub"
+    assert log.source == "rag"
     assert log.plan_id == plan["plan_id"]
     assert log.user_id is not None
     assert log.request_payload["preferences"]["allergies"] == ["shellfish_free"]
@@ -143,24 +145,28 @@ def test_successful_generation_is_logged(client: TestClient, db_session: Session
     assert log.validation_passed == plan["validation"]["passed"]
     assert log.validation_warnings == plan["validation"]["warnings"]
     assert log.latency_ms >= 0
-    # Kolom RAG kosong untuk generator stub
-    assert log.retrieval_query is None and log.prompt is None and log.llm_raw_output is None
+    # Jejak RAG tersimpan untuk evaluasi
+    assert "sarapan" in log.retrieval_query and "pedoman" in log.retrieval_query
+    assert {r["meal_type"] for r in log.retrieved_recipes} == {"breakfast", "lunch", "dinner"}
+    assert "[KANDIDAT SARAPAN]" in log.prompt and "[PEDOMAN GIZI]" in log.prompt
+    assert log.llm_raw_output and log.attempts >= 1
+    assert log.llm_model == settings.LLM_MODEL and log.embedding_model == settings.EMBEDDING_MODEL
 
 
-def test_failed_generation_is_logged(client: TestClient, db_session: Session):
-    # Vegetarian + alergi semua bahan yang tersisa -> tidak ada resep aman -> 404
-    payload = {
-        "profile": PROFILE,
-        "preferences": {**PREFERENCES, "food_preferences": ["vegetarian"], "allergies": ["labu"]},
-    }
-    res = client.post("/api/v1/meal-plans/generate", json=payload)
-    assert res.status_code == 404
+def test_failed_generation_is_logged(auth_client: TestClient, db_session: Session, monkeypatch):
+    def gemini_down(*_args):
+        raise AIServiceError("Kuota Gemini habis.")
+
+    monkeypatch.setattr("app.rag.generator.generate_draft", gemini_down)
+    res = auth_client.post("/api/v1/meal-plans/generate", json={"profile": PROFILE, "preferences": PREFERENCES})
+    assert res.status_code == 503
+    assert res.json()["detail"] == "Kuota Gemini habis."
 
     log = db_session.query(GenerationLog).one()
     assert log.status == "failed"
     assert log.plan_id is None
-    assert log.user_id is None
-    assert "LookupError" in (log.error_message or "")
+    assert log.user_id is not None
+    assert "AIServiceError" in (log.error_message or "")
 
 
 def test_weight_is_stored_with_two_decimals(client: TestClient):

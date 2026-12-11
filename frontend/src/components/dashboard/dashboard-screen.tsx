@@ -110,32 +110,37 @@ export function DashboardScreen() {
           <Link href="/plan" className="text-[10px] font-semibold text-dietmate-dark">View All</Link>
         </div>
 
-        {plan.source === "mock" && (
-          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[9px] leading-4 text-amber-800">
-            Mode demo: menu ini masih data simulasi, belum diambil dari pipeline RAG.
-          </div>
-        )}
-
         <div className="space-y-2.5">
-          {firstDay.meals.map((meal) => (
-            <Link
-              key={`${firstDay.day_number}-${meal.recipe.id}-${meal.meal_type}`}
-              href={`/resep/${meal.recipe.id}`}
-              className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-3 transition hover:border-[#B8D7C3]"
-            >
-              <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
-                <Icon name="utensils" size={25} />
+          {/* Satu kartu per waktu makan: resep utama + makanan pokok (bila ada), masing-masing dengan porsinya. */}
+          {(Object.keys(MEAL_LABELS) as MealType[]).map((mealType) => {
+            const items = firstDay.meals.filter((meal) => meal.meal_type === mealType);
+            if (items.length === 0) return null;
+            return (
+              <div key={mealType} className="rounded-2xl border border-gray-100 bg-white p-3">
+                <p className="text-[8px] font-semibold tracking-wide text-dietmate-accent">{MEAL_LABELS[mealType]}</p>
+                {items.map((meal) => (
+                  <Link
+                    key={meal.recipe.id}
+                    href={`/resep/${meal.recipe.id}?hari=${firstDay.day_number}`}
+                    className="mt-2 flex items-center gap-3 transition hover:opacity-80"
+                  >
+                    <div className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-xl bg-dietmate-light text-dietmate-dark">
+                      <Icon name="utensils" size={21} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-[11px] font-bold text-gray-800">{meal.recipe.name}</h3>
+                      <p className="mt-1 text-[10px] font-semibold text-dietmate-dark">
+                        {meal.servings.toLocaleString("id-ID")} porsi · {meal.nutrition.calories_kcal} kcal
+                      </p>
+                    </div>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFF8F2] text-dietmate-accent">
+                      <Icon name="chevron-right" size={15} />
+                    </span>
+                  </Link>
+                ))}
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[8px] font-semibold tracking-wide text-dietmate-accent">{MEAL_LABELS[meal.meal_type]}</p>
-                <h3 className="mt-1 truncate text-[11px] font-bold text-gray-800">{meal.recipe.name}</h3>
-                <p className="mt-1 text-[10px] font-semibold text-dietmate-dark">{meal.nutrition.calories_kcal} kcal</p>
-              </div>
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EFF8F2] text-dietmate-accent">
-                <Icon name="chevron-right" size={15} />
-              </span>
-            </Link>
-          ))}
+            );
+          })}
         </div>
 
         <button

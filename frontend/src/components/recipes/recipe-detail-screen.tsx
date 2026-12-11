@@ -6,17 +6,11 @@ import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/ui/app-header";
 import { Icon } from "@/components/ui/icon";
 import { getMealPlan } from "@/lib/storage/session";
-import type { Recipe } from "@/types/dietmate";
+import type { PlannedMeal } from "@/types/dietmate";
 
-export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
+export function RecipeDetailScreen({ recipeId, dayNumber }: { recipeId: string; dayNumber?: number }) {
   const router = useRouter();
-  const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const [nutrition, setNutrition] = useState<{
-    calories_kcal: number;
-    protein_g: number;
-    carbs_g: number;
-    fat_g: number;
-  } | null>(null);
+  const [meal, setMeal] = useState<PlannedMeal | null>(null);
 
   useEffect(() => {
     const plan = getMealPlan();
@@ -24,17 +18,18 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
       router.replace("/dashboard");
       return;
     }
-    for (const day of plan.days) {
-      const found = day.meals.find((meal) => meal.recipe.id === recipeId);
+    // Porsi bisa berbeda per hari, jadi pakai hari yang diklik (?hari=N); tanpa itu, kemunculan pertama.
+    const days = plan.days.filter((day) => dayNumber === undefined || day.day_number === dayNumber);
+    for (const day of days) {
+      const found = day.meals.find((item) => item.recipe.id === recipeId);
       if (found) {
-        setRecipe(found.recipe);
-        setNutrition(found.nutrition);
+        setMeal(found);
         return;
       }
     }
-  }, [recipeId, router]);
+  }, [recipeId, dayNumber, router]);
 
-  if (!recipe) {
+  if (!meal) {
     return (
       <main className="min-h-dvh bg-white p-6">
         <p className="text-sm text-gray-500">Memuat detail resep...</p>
@@ -42,6 +37,7 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
     );
   }
 
+  const { recipe, nutrition, servings } = meal;
   const sourceUrl = recipe.url && /^https?:\/\//i.test(recipe.url) ? recipe.url : null;
 
   return (
@@ -61,18 +57,22 @@ export function RecipeDetailScreen({ recipeId }: { recipeId: string }) {
           <p className="mt-2 text-xs leading-5 text-gray-500">{recipe.description}</p>
           <div className="mt-3 flex items-center gap-4 text-[10px] text-gray-500">
             <span className="flex items-center gap-1"><Icon name="clock" size={13} /> {recipe.prep_time_minutes} menit</span>
-            <span className="flex items-center gap-1"><Icon name="utensils" size={13} /> {recipe.servings} porsi</span>
+            <span className="flex items-center gap-1"><Icon name="utensils" size={13} /> Resep untuk {recipe.servings} porsi</span>
           </div>
         </section>
 
-        {nutrition && (
-          <section className="grid grid-cols-4 gap-2 rounded-2xl bg-white p-3 shadow-sm">
+        <section className="rounded-2xl bg-white p-3 shadow-sm">
+          <p className="mb-2 text-[10px] text-gray-500">
+            Nilai gizi untuk <span className="font-bold text-dietmate-dark">{servings.toLocaleString("id-ID")} porsi</span> sesuai meal plan
+            (1 porsi = {Math.round(nutrition.calories_kcal / servings)} kcal)
+          </p>
+          <div className="grid grid-cols-4 gap-2">
             <div><p className="text-[9px] text-gray-400">Kalori</p><p className="text-xs font-bold text-dietmate-dark">{nutrition.calories_kcal}</p><p className="text-[8px] text-gray-400">kcal</p></div>
             <div><p className="text-[9px] text-gray-400">Protein</p><p className="text-xs font-bold text-dietmate-dark">{nutrition.protein_g}</p><p className="text-[8px] text-gray-400">gram</p></div>
             <div><p className="text-[9px] text-gray-400">Karbo</p><p className="text-xs font-bold text-dietmate-dark">{nutrition.carbs_g}</p><p className="text-[8px] text-gray-400">gram</p></div>
             <div><p className="text-[9px] text-gray-400">Lemak</p><p className="text-xs font-bold text-dietmate-dark">{nutrition.fat_g}</p><p className="text-[8px] text-gray-400">gram</p></div>
-          </section>
-        )}
+          </div>
+        </section>
 
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="mb-3 text-sm font-bold text-gray-800">Bahan-bahan</h2>

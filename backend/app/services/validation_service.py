@@ -14,6 +14,14 @@ from app.schemas.nutrition import (
 )
 
 MAX_SERVINGS_PER_ITEM = 10.0
+MAIN_SERVINGS_RANGE = (0.5, 3.0)
+STAPLE_SERVINGS_RANGE = (0.5, 2.0)
+MEAL_CALORIE_RANGES: dict[str, tuple[float, float]] = {
+    "breakfast": (0.20, 0.30),
+    "lunch": (0.40, 0.50),
+    "dinner": (0.20, 0.30),
+}
+MEAL_NAMES = {"breakfast": "sarapan", "lunch": "makan siang", "dinner": "makan malam"}
 
 # Kelompok sinonim alergen lintas Bahasa Indonesia & Inggris untuk pencocokan teks pada bahan_bahan
 ALLERGEN_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
@@ -27,12 +35,9 @@ ALLERGEN_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("gluten", "gandum", "wheat", "terigu", "tepung terigu", "roti", "bread", "pasta", "mie", "spaghetti", "pangsit"),
     ("ayam", "chicken"),
     ("sapi", "daging sapi", "beef"),
-    # Kerang-kerangan & krustasea (tanpa ikan) untuk opsi frontend "Tanpa kerang/udang"
     ("shellfish", "udang", "shrimp", "prawn", "ebi", "cumi", "squid", "kerang", "clam", "kepiting", "crab", "tiram", "oyster", "lobster"),
 )
 
-# Kode alergi yang dikirim frontend (lihat frontend/src/lib/constants.ts ALLERGY_OPTIONS)
-# dipetakan ke istilah alergen kanonik di ALLERGEN_SYNONYM_GROUPS.
 ALLERGY_CODE_ALIASES: dict[str, tuple[str, ...]] = {
     "nut_free": ("kacang",),
     "shellfish_free": ("shellfish",),
@@ -47,11 +52,9 @@ ALLERGY_CODE_LABELS: dict[str, str] = {
     "gluten_free": "gluten",
 }
 
-
 @dataclass(frozen=True)
 class RecipeData:
-    """Representasi ringan data resep dari database untuk proses validasi murni."""
-
+    # Representasi data resep
     recipe_id: str
     nama_masakan: str
     kalori_kkal: float | None
@@ -63,7 +66,7 @@ class RecipeData:
 
 
 def recipe_from_orm(recipe: Recipe) -> RecipeData:
-    """Mengonversi model ORM Recipe menjadi RecipeData untuk service validasi."""
+    # Mengubah ORM Recipe menjadi RecipeData
     return RecipeData(
         recipe_id=recipe.recipe_id,
         nama_masakan=recipe.nama_masakan,
@@ -73,7 +76,6 @@ def recipe_from_orm(recipe: Recipe) -> RecipeData:
         lemak_g=recipe.lemak_g,
         bahan_bahan=recipe.bahan_bahan or "",
     )
-
 
 def _expand_allergen_terms(allergen: str) -> set[str]:
     normalized = allergen.strip().lower()
@@ -89,7 +91,7 @@ def _expand_allergen_terms(allergen: str) -> set[str]:
 
 
 def find_matching_allergens(recipe: RecipeData, allergies: list[str]) -> list[str]:
-    """Mencocokkan daftar alergen pengguna terhadap nama masakan, daftar bahan, dan metadata alergen."""
+    # Mencocokan alergen resep dengan daftar alergi pengguna
     if not allergies:
         return []
 
@@ -112,18 +114,15 @@ def find_matching_allergens(recipe: RecipeData, allergies: list[str]) -> list[st
 
     return matched
 
-
 def has_incomplete_nutrition(recipe: RecipeData) -> bool:
-    """Memeriksa apakah data nutrisi per porsi resep bernilai null atau <= 0."""
+    # Mengecek apakah data nutrisi resep tidak lengkap
     fields = (recipe.kalori_kkal, recipe.karbohidrat_g, recipe.protein_g, recipe.lemak_g)
     return any(value is None or value <= 0 for value in fields)
-
 
 def _calc_deviation_pct(actual: float, target: float) -> float:
     if target <= 0:
         return 0.0
     return round(((actual - target) / target) * 100.0, 2)
-
 
 def validate_meal_plan(
     days: list[DayValidationInput],
@@ -132,10 +131,15 @@ def validate_meal_plan(
     allergies: list[str] | None = None,
     tolerance_pct: float | None = None,
     max_recipe_repeats: int | None = None,
+    macro_tolerance_pct: float | None = None,
+    repeat_exempt_ids: frozenset[str] = frozenset(),
 ) -> ValidationResult:
-    """Memvalidasi meal plan secara menyeluruh berdasarkan data resep terpercaya dari database."""
+    # Validasi menu harian terhadap target nutrisi, alergi, toleransi, dan batas pengulangan resep.
     user_allergies = allergies or []
     effective_tolerance = tolerance_pct if tolerance_pct is not None else settings.NUTRITION_TOLERANCE_PCT
+    effective_macro_tolerance = (
+        macro_tolerance_pct if macro_tolerance_pct is not None else effective_tolerance
+    )
     effective_max_repeats = max_recipe_repeats if max_recipe_repeats is not None else settings.MAX_RECIPE_REPEATS
 
     hard_violations: list[str] = []
@@ -211,11 +215,12 @@ def validate_meal_plan(
         )
         day_within_tol = True
         for label, actual_val, target_val, dev_pct in checks:
-            if target_val > 0 and abs(dev_pct) > effective_tolerance:
+            tolerance = effective_tolerance if label == "kalori" else effective_macro_tolerance
+            if target_val > 0 and abs(dev_pct) > tolerance:
                 day_within_tol = False
                 msg = (
                     f"Hari {day_plan.day}: total {label} ({actual_val}) menyimpang "
-                    f"{dev_pct:+.2f}% dari target ({target_val}), di luar toleransi ±{effective_tolerance}%."
+                    f"{dev_pct:+.2f}% dari target ({target_val}), di luar toleransi ±{tolerance}%."
                 )
                 soft_violations.append(msg)
                 warnings.append(msg)
@@ -238,7 +243,7 @@ def validate_meal_plan(
         )
 
     for recipe_id, count in recipe_usage_counts.items():
-        if count > effective_max_repeats:
+        if count > effective_max_repeats and recipe_id not in repeat_exempt_ids:
             recipe_name = recipes_by_id[recipe_id].nama_masakan
             msg = (
                 f"Resep '{recipe_id}' ({recipe_name}) muncul {count} kali, "
@@ -279,3 +284,70 @@ def validate_meal_plan(
         ),
     )
 
+def check_draft(
+    draft: dict,
+    *,
+    duration_days: int,
+    candidate_ids: dict[str, set[str]],
+    staple_ids: dict[str, set[str]],
+    recipes: dict[str, Recipe],
+    labels: dict[str, bool],
+) -> tuple[list[str], list[str]]:
+    # Aturan validasi draft menu harian
+    hard: list[str] = []
+    soft: list[str] = []
+    days = draft.get("days") or []
+    if len(days) != duration_days:
+        hard.append(f"Jumlah hari {len(days)}, seharusnya tepat {duration_days} hari.")
+
+    previous_mains: set[str] = set()
+    for day_number, day in enumerate(days, start=1):
+        today_mains: set[str] = set()
+        for slot, slot_candidates in candidate_ids.items():
+            slot_staples = staple_ids.get(slot, set())
+            items = day.get(slot) or []
+            mains = [item["recipe_id"] for item in items if item["recipe_id"] in slot_candidates]
+            staples = [item["recipe_id"] for item in items if item["recipe_id"] in slot_staples]
+            if len(mains) != 1 or len(staples) > 1 or len(items) != len(mains) + len(staples):
+                hard.append(
+                    f"Hari {day_number} {slot}: harus tepat 1 resep utama dari kandidat {slot} "
+                    f"ditambah maksimal 1 makanan pokok yang cocok untuk {slot}."
+                )
+            for item in items:
+                recipe_id, servings = item["recipe_id"], float(item["servings"])
+                low, high = STAPLE_SERVINGS_RANGE if recipe_id in slot_staples else MAIN_SERVINGS_RANGE
+                if not low <= servings <= high or (servings * 2) % 1:
+                    hard.append(
+                        f"Hari {day_number} {slot}: porsi {servings:g} untuk {recipe_id} harus "
+                        f"{low:g}–{high:g} dengan kelipatan 0,5."
+                    )
+                recipe = recipes.get(recipe_id)
+                broken = [col for col, want in labels.items() if recipe is None or getattr(recipe, col) != want]
+                if broken:
+                    hard.append(f"Hari {day_number} {slot}: {recipe_id} melanggar {', '.join(broken)}.")
+            today_mains.update(mains)
+        for recipe_id in sorted(today_mains & previous_mains):
+            soft.append(
+                f"Hari {day_number}: resep {recipe_id} juga dipakai di hari {day_number - 1}; "
+                "resep utama tidak boleh muncul di hari berurutan."
+            )
+        previous_mains = today_mains
+    return hard, soft
+
+
+def check_meal_distribution(draft: dict, recipes: dict[str, Recipe], target_calories: float) -> list[str]:
+    # Memeriksa distribusi kalori antar slot makan harian terhadap target kalori
+    problems = []
+    for day_number, day in enumerate(draft["days"], start=1):
+        for slot, (low, high) in MEAL_CALORIE_RANGES.items():
+            kcal = sum(
+                float(recipes[item["recipe_id"]].kalori_kkal or 0.0) * float(item["servings"])
+                for item in day.get(slot) or []
+            )
+            if not low * target_calories <= kcal <= high * target_calories:
+                problems.append(
+                    f"Hari {day_number}: {MEAL_NAMES[slot]} {kcal:.0f} kkal ({kcal / target_calories:.0%} "
+                    f"kalori harian), di luar anjuran {low:.0%}–{high:.0%} "
+                    f"({low * target_calories:.0f}–{high * target_calories:.0f} kkal)."
+                )
+    return problems

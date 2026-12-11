@@ -7,7 +7,7 @@ Backend layanan nutrisi dan validasi meal plan untuk **DietMate AI**.
 - `GET /health` — Health check status server.
 - `POST /nutrition/calculate` — Menghitung BMI, BMR (Mifflin-St Jeor), TDEE (PAL), target kalori harian, serta target makronutrien dalam gram.
 - `POST /nutrition/validate` — Memvalidasi meal plan dengan menghitung ulang nutrisi langsung dari database PostgreSQL (`recipes`), memeriksa hard constraint (`recipe_id`, porsi, dan alergen melalui pencocokan teks pada `bahan_bahan`), serta soft constraint (toleransi deviasi nutrisi `±10%` dan batas pengulangan resep maksimal `2` kali).
-- `POST /api/v1/meal-plans/generate` — Menyusun meal plan dari tabel `recipes`, menerapkan filter alergi, menghitung nutrisi dan validasi; mendukung generator database default atau pemeringkatan RAG+Qwen opsional.
+- `POST /api/v1/meal-plans/generate` — **Wajib login** (`Authorization: Bearer <token>`). Menyusun meal plan dengan pipeline RAG: retrieval kandidat resep & pedoman gizi dari ChromaDB (embedding Gemini), lalu Gemini memilih menu dalam bentuk JSON, dan backend memvalidasi ulang (alergi, porsi, nutrisi) dengan maksimal 3 percobaan. Lihat `RANCANGAN_SISTEM_RAG.md`.
 - `GET /mealplan/{id}` — Mengambil hasil meal plan tersimpan dari tabel `meal_plans`.
 
 ---
@@ -51,19 +51,83 @@ Pastikan service PostgreSQL berjalan. Tabel database dibuat otomatis saat
 FastAPI pertama kali dijalankan (`init_db()`), atau dapat dibuat dengan perintah
 loader resep di bawah.
 
-### Memuat data resep
+### Database cloud: Neon (untuk deploy)
 
-Loader membaca `dataset/cleaned_recipes.csv` dari root project, membuat tabel yang belum ada, lalu memasukkan atau memperbarui resep berdasarkan `recipe_id`. Jalankan dari folder `backend/`:
+Backend tidak perlu diubah: cukup arahkan `DATABASE_URL` ke Neon.
+
+1. Buat proyek di [neon.tech](https://neon.tech), pilih region **Singapore**
+   (samakan dengan region hosting backend agar latensi kecil).
+2. Di dashboard Neon, buka **Connect**, aktifkan **Connection pooling**, lalu salin
+   connection string (`postgresql://...-pooler...neon.tech/...?sslmode=require`).
+3. Isi tabel dan 327 resep **sekali** dari laptop. Variabel environment di shell
+   mengalahkan isi `.env`, jadi `.env` lokal tidak perlu diubah:
+
+   ```powershell
+   $env:DATABASE_URL = "<connection string Neon>"
+   python -m app.db.load_recipes
+   Remove-Item Env:DATABASE_URL
+   ```
+
+   Script mencetak database tujuan (tanpa password) sebelum menulis; pastikan host-nya
+   `neon.tech`. Tabel lain (`users`, `meal_plans`, dll.) dibuat otomatis oleh `init_db()`.
+4. Di hosting backend, isi environment variable `DATABASE_URL` dengan connection string
+   yang sama. Cek koneksi lewat `GET /health/db` (`/health` sengaja tidak menyentuh
+   database agar health check rutin hosting tidak membuat Neon terus menyala).
+
+Catatan: Neon "tidur" setelah beberapa menit tanpa aktivitas; request pertama setelahnya
+sedikit lebih lambat (`DB_CONNECT_TIMEOUT`, default 10 detik). Koneksi yang diputus saat
+tidur dibuka ulang otomatis (`pool_pre_ping`). Untuk evaluasi, data `generation_logs`
+dapat di-export dari Neon (SQL Editor / `pg_dump`).
+
+### Konfigurasi production (deploy)
+
+Set `ENVIRONMENT=production` di environment server. Backend akan **menolak start**
+bila konfigurasinya masih tidak aman:
+
+| Variabel | Syarat di production |
+|----------|----------------------|
+| `SECRET_KEY` | Bukan nilai bawaan, minimal 32 karakter (`python -c "import secrets;print(secrets.token_hex(32))"`) |
+| `DATABASE_URL` | Wajib diisi (koneksi database cloud) |
+| `CORS_ORIGINS` | Domain frontend, tidak boleh `*`. Bisa dipisah koma: `https://dietmate.vercel.app,http://localhost:3000` |
+| `CORS_ORIGIN_REGEX` | Opsional, mis. untuk preview Vercel: `https://dietmate-.*\.vercel\.app` |
+
+Di development (`ENVIRONMENT=development`, default), origin `localhost`/`127.0.0.1`
+port berapa pun otomatis diizinkan; di production hanya origin yang dicantumkan.
+
+File database lokal (`*.db`, `*.sqlite3`) tidak boleh di-commit karena bisa berisi
+akun pengguna; sudah diabaikan lewat `backend/.gitignore`.
+
+### Menyiapkan data & indeks RAG
+
+Isi `GOOGLE_API_KEY` di `backend/.env` (lihat `.env.example`), lalu jalankan dari folder `backend/`:
+
+```powershell
+python -m app.db.label_recipes
+```
+
+Skrip ini memberi label resep `dataset/cleaned_recipes.csv` dengan Gemini (waktu makan, alergen,
+vegetarian, pedas, ringkasan) ke `dataset/recipes_enriched.csv`. Bila terputus (mis. kuota habis),
+jalankan ulang: resep yang sudah berlabel dilewati. Cek manual sampel ID yang dicetak di akhir.
 
 ```powershell
 python -m app.db.load_recipes
 ```
 
-Untuk memakai CSV di lokasi lain, berikan path secara eksplisit:
+Memuat `recipes_enriched.csv` + `makanan_pokok.csv` ke tabel `recipes` (insert/update per `recipe_id`).
 
 ```powershell
-python -m app.db.load_recipes --csv "D:\path\ke\cleaned_recipes.csv"
+python -m app.rag.build_index
 ```
+
+Membuat embedding resep utama + pedoman gizi (`doc/`) ke folder `chroma_db/` di root repository.
+Folder ini di-commit, jadi server deploy tidak perlu embedding ulang. Ulangi langkah ini setiap data
+resep, pedoman, atau `EMBEDDING_MODEL` berubah; bila indeks kosong atau dibuat dengan model lain,
+API mengembalikan HTTP 503 dengan pesan untuk menjalankan perintah ini.
+
+Kode error `POST /api/v1/meal-plans/generate`: 422 (input tidak valid / resep yang cocok tidak cukup),
+502 (menu dari Gemini tetap melanggar aturan setelah 3 percobaan), 503 (Gemini/ChromaDB tidak bisa dipakai).
+
+### Menjalankan server
 
 Jalankan server FastAPI dari folder `backend/`:
 
@@ -72,41 +136,6 @@ python -m uvicorn app.main:app --reload
 ```
 
 Akses dokumentasi interaktif di `http://localhost:8000/docs`.
-
-### Mengaktifkan RAG (BGE-M3 + Qwen 2.5)
-
-Mode default tetap `stub` agar backend dapat berjalan tanpa Ollama atau model
-embedding. Untuk mengaktifkan RAG:
-
-1. Install dependency model dari folder `backend/`:
-   ```powershell
-   python -m pip install -r requirements-rag.txt
-   ```
-2. Pastikan resep dari `dataset/cleaned_recipes.csv` sudah dimuat ke PostgreSQL
-   dan Ollama berjalan dengan model tersedia:
-   ```powershell
-   ollama pull qwen2.5
-   ```
-3. Aktifkan konfigurasi berikut di `backend/.env`:
-   ```env
-   RAG_ENABLED=true
-   RAG_EMBEDDING_MODEL=BAAI/bge-m3
-   RAG_LLM_MODEL=qwen2.5
-   RAG_OLLAMA_HOST=http://localhost:11434
-   RAG_CHROMA_PATH=chroma_db
-   ```
-4. Restart FastAPI dan buat meal plan melalui frontend atau
-   `POST /api/v1/meal-plans/generate`.
-
-RAG memakai BGE-M3 dan ChromaDB untuk retrieval, kemudian Qwen hanya mengurutkan
-ID resep dari hasil retrieval. Backend tetap menjadi sumber kebenaran untuk
-resep, alergi, porsi, nutrisi, dan validasi. Koleksi ChromaDB disinkronkan dari
-tabel `recipes` secara lazy saat request RAG pertama. Jika Ollama atau model
-tidak tersedia, API mengembalikan HTTP 503; tidak ada fallback diam-diam.
-
-Dependency model juga dapat dipakai untuk uji retrieval standalone melalui
-`python ..\rag\RAG.py` dari folder `backend/`; command tersebut membaca CSV
-bersih tanpa PostgreSQL.
 
 ---
 

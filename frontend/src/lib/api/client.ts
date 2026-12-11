@@ -1,4 +1,3 @@
-import { createMockMealPlan } from "@/lib/mock/meal-plan";
 import { getAccessToken } from "@/lib/storage/session";
 import type {
   GenerateMealPlanRequest,
@@ -6,7 +5,13 @@ import type {
 } from "@/types/dietmate";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
-const USE_MOCK_API = process.env.NEXT_PUBLIC_USE_MOCK_API === "true";
+
+/** Error dari backend beserta status HTTP-nya (mis. 401 = sesi login habis). */
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
 
 /**
  * Kontrak endpoint yang direkomendasikan untuk disepakati bersama anggota backend:
@@ -18,19 +23,21 @@ const USE_MOCK_API = process.env.NEXT_PUBLIC_USE_MOCK_API === "true";
 export async function generateMealPlan(
   payload: GenerateMealPlanRequest
 ): Promise<MealPlanResponse> {
-  if (USE_MOCK_API) {
-    return createMockMealPlan(payload);
-  }
-
   if (!API_BASE_URL) {
     throw new Error(
-      "NEXT_PUBLIC_API_BASE_URL belum diatur. Isi URL FastAPI atau aktifkan mode demo."
+      "NEXT_PUBLIC_API_BASE_URL belum diatur. Isi URL backend FastAPI."
     );
   }
 
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  // Generate meal plan wajib login.
   const token = getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!token) {
+    throw new ApiRequestError("Sesi login tidak ditemukan. Silakan login kembali.", 401);
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`
+  };
 
   let response: Response;
   try {
@@ -61,17 +68,14 @@ export async function generateMealPlan(
             : undefined
         : body;
 
-    throw new Error(
+    throw new ApiRequestError(
       typeof detail === "string"
         ? detail
-        : `Backend mengembalikan HTTP ${response.status}.`
+        : `Backend mengembalikan HTTP ${response.status}.`,
+      response.status
     );
   }
 
   // Backend harus mengembalikan bentuk MealPlanResponse sesuai README.
   return body as MealPlanResponse;
-}
-
-export function isMockMode(): boolean {
-  return USE_MOCK_API;
 }

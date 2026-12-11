@@ -1,10 +1,8 @@
 from dataclasses import dataclass, field
 import logging
 from uuid import uuid4
-
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-
 from app.models.generation_log import GenerationLog
 
 logger = logging.getLogger(__name__)
@@ -12,21 +10,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class GenerationTrace:
-    """Informasi yang dikumpulkan selama satu proses generate, diisi bertahap oleh generator.
-
-    Generator stub hanya mengisi `selected_recipe_ids`; generator RAG nantinya mengisi
-    juga retrieval_query, retrieved_recipes, llm_model, prompt, llm_raw_output, dan attempts.
-    """
-
-    source: str = "stub"
+    # logging trace meal plan generation
+    source: str = "rag"
     retrieval_query: str | None = None
     retrieved_recipes: list[dict] | None = None
     llm_model: str | None = None
+    embedding_model: str | None = None
     prompt: str | None = None
     llm_raw_output: str | None = None
     attempts: int = 1
     selected_recipe_ids: list[str] = field(default_factory=list)
-
 
 def record_generation(
     db: Session,
@@ -41,7 +34,7 @@ def record_generation(
     validation_warnings: list[str] | None = None,
     error_message: str | None = None,
 ) -> GenerationLog | None:
-    """Menyimpan satu baris generation_logs. Kegagalan logging tidak boleh menggagalkan request."""
+    # Mencatat log generasi meal plan ke database
     log = GenerationLog(
         log_id=f"GL_{uuid4().hex[:12]}",
         user_id=user_id,
@@ -52,6 +45,7 @@ def record_generation(
         retrieval_query=trace.retrieval_query,
         retrieved_recipes=trace.retrieved_recipes,
         llm_model=trace.llm_model,
+        embedding_model=trace.embedding_model,
         prompt=trace.prompt,
         llm_raw_output=trace.llm_raw_output,
         attempts=trace.attempts,

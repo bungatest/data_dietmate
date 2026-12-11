@@ -5,41 +5,56 @@ from app.core.config import settings
 
 
 class Base(DeclarativeBase):
-    """Base class untuk seluruh model ORM SQLAlchemy."""
-
+    """Base class untuk model ORM SQLAlchemy."""
 
 def _build_engine():
     database_url = settings.effective_database_url
     is_sqlite = database_url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {"connect_timeout": 3}
+    if is_sqlite:
+        return create_engine(database_url, connect_args={"check_same_thread": False})
     return create_engine(
         database_url,
-        connect_args=connect_args,
-        pool_pre_ping=not is_sqlite,
+        connect_args={"connect_timeout": settings.DB_CONNECT_TIMEOUT},
+        pool_pre_ping=True,
+        pool_recycle=300,
     )
-
 
 engine = _build_engine()
 
-
 def init_db(target_engine=None) -> None:
-    """Membuat tabel yang belum ada di database (mis. meal_plans) tanpa menimpa data lama."""
-    import app.models  # noqa: F401 - pastikan seluruh model terdaftar di Base.metadata
+    # Inisialisasi database
+    import app.models
 
     bind = target_engine or engine
     Base.metadata.create_all(bind=bind, checkfirst=True)
     _add_missing_columns(bind)
 
-
-# Kolom yang ditambahkan setelah tabel pertama kali dibuat. create_all() tidak mengubah
-# tabel yang sudah ada, jadi kolom baru ditambahkan manual (migrasi ringan tanpa Alembic).
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
     "meal_plans": {
         "user_id": "VARCHAR(50)",
         "source": "VARCHAR(20) NOT NULL DEFAULT 'stub'",
+        "note": "TEXT",
+    },
+    "generation_logs": {
+        "embedding_model": "VARCHAR(100)",
+    },
+    "recipes": {
+        "jenis": "VARCHAR(20)",
+        "cocok_sarapan": "BOOLEAN",
+        "cocok_siang": "BOOLEAN",
+        "cocok_malam": "BOOLEAN",
+        "alergen_kacang": "BOOLEAN",
+        "alergen_kerang_udang": "BOOLEAN",
+        "alergen_susu": "BOOLEAN",
+        "alergen_gluten": "BOOLEAN",
+        "alergen_telur": "BOOLEAN",
+        "vegetarian": "BOOLEAN",
+        "pedas": "BOOLEAN",
+        "waktu_masak_menit": "INTEGER",
+        "ringkasan": "TEXT",
+        "sumber_label": "VARCHAR(20)",
     },
 }
-
 
 def _add_missing_columns(bind) -> None:
     inspector = inspect(bind)
@@ -52,4 +67,3 @@ def _add_missing_columns(bind) -> None:
             for name, ddl in columns.items():
                 if name not in present:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
-

@@ -7,30 +7,25 @@ from app.db.database import Base
 
 
 class GenerationLog(Base):
-    """Tabel `generation_logs`: jejak setiap proses generate meal plan.
-
-    Dipakai untuk evaluasi pipeline RAG (PRD Phase 4): apa yang di-retrieve, prompt yang
-    dikirim, output mentah LLM, berapa kali retry, hasil validasi, dan waktu proses.
-    Kolom RAG/LLM bernilai NULL untuk generator `stub`.
-    """
-
+    # Tabel Generation Log
     __tablename__ = "generation_logs"
 
     log_id: Mapped[str] = mapped_column(String(50), primary_key=True)
-    # Tanpa foreign key: log tetap disimpan walaupun user/plan dihapus atau generate gagal.
+
     user_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     plan_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
 
-    source: Mapped[str] = mapped_column(String(20), nullable=False)  # "stub" | "rag"
-    status: Mapped[str] = mapped_column(String(20), nullable=False)  # "success" | "fallback" | "failed"
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
     request_payload: Mapped[dict] = mapped_column(JSON, nullable=False)
 
     # Retrieval (ChromaDB)
     retrieval_query: Mapped[str | None] = mapped_column(Text, nullable=True)
-    retrieved_recipes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{recipe_id, score}]
+    retrieved_recipes: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
-    # Generasi (LLM)
+    # Generate (LLM)
     llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     llm_raw_output: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

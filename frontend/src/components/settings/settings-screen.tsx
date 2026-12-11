@@ -59,18 +59,14 @@ export function SettingsScreen() {
           <div className="-mt-1 flex h-[68px] w-[68px] items-center justify-center rounded-full border-4 border-white bg-dietmate-light text-dietmate-dark shadow-sm">
             <Icon name="user" size={30} />
           </div>
-          <h1 className="mt-2 text-sm font-bold text-dietmate-deep">{user.name}</h1>
+          <h1 className="mt-2 text-xl font-bold text-dietmate-deep">{user.name}</h1>
           <p className="mt-0.5 text-[10px] text-gray-500">{user.email}</p>
-          <p className="mt-1 text-[10px] text-gray-500">Target: {targetLabel}</p>
-          <Link href="/profil" className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#CBE6D5] bg-[#F0FAF3] px-3 py-1.5 text-[10px] font-semibold text-dietmate-dark">
-            <Icon name="edit" size={12} /> Update Profil
-          </Link>
+          <p className="mt-1 text-[10px] italic text-gray-500">Target: {targetLabel}</p>
         </div>
 
         <section className="mt-5 rounded-2xl border border-[#DCEFE3] bg-[#F1F8F3] p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[11px] font-bold text-dietmate-deep">Profil Fisik</h2>
-            <Link href="/profil" className="text-[9px] font-semibold text-dietmate-dark">Edit</Link>
           </div>
           {profile ? (
             <div className="mt-2 space-y-1 text-[10px] text-gray-600">
@@ -98,12 +94,7 @@ export function SettingsScreen() {
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Icon name="sliders" size={16} /></span>
             <span className="min-w-0 flex-1"><strong className="block text-[10px] font-semibold text-gray-800">Preferensi Makanan & Alergi</strong><small className="mt-0.5 block text-[9px] text-gray-400">Atur pantangan dan durasi resep</small></span>
             <Icon name="chevron-right" size={16} className="text-gray-400" />
-          </Link>
-          <div className="flex items-center gap-3 py-3 opacity-70">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Icon name="bell" size={16} /></span>
-            <span className="min-w-0 flex-1"><strong className="block text-[10px] font-semibold text-gray-800">Pengaturan Notifikasi</strong><small className="mt-0.5 block text-[9px] text-gray-400">Fitur notifikasi akan tersedia berikutnya</small></span>
-            <Icon name="chevron-right" size={16} className="text-gray-400" />
-          </div>
+          </Link>          
         </div>
 
         <button

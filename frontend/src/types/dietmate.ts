@@ -74,8 +74,8 @@ export interface MealPlanDay {
 
 export interface MealPlanResponse {
   plan_id: string;
-  /** mock = data demo frontend, stub = generator database backend (tanpa LLM), rag = pipeline RAG + LLM */
-  source: "mock" | "stub" | "rag";
+  /** rag = pipeline RAG + Gemini; stub = plan lama dari generator database (sebelum RAG) */
+  source: "stub" | "rag";
   generated_at: string;
   nutrition_summary: NutritionSummary;
   days: MealPlanDay[];
@@ -83,6 +83,8 @@ export interface MealPlanResponse {
     passed: boolean;
     warnings: string[];
   };
+  /** Alasan pemilihan menu dari Gemini; kosong pada plan lama */
+  note?: string;
 }
 
 export interface ActivityOption {

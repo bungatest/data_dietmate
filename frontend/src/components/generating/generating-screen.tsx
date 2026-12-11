@@ -5,13 +5,23 @@ import { useRouter } from "next/navigation";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { Icon } from "@/components/ui/icon";
 import { PrimaryButton } from "@/components/ui/primary-button";
-import { generateMealPlan, isMockMode } from "@/lib/api/client";
+import { ApiRequestError, generateMealPlan } from "@/lib/api/client";
 import {
+  clearAuthSession,
   getCurrentUser,
   getPreferences,
   getProfile,
   saveMealPlan
 } from "@/lib/storage/session";
+
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiRequestError) {
+    // 422: pesan backend sudah ramah (mis. filter terlalu ketat). 502/503: detail backend bersifat teknis.
+    if (err.status === 502) return "AI belum berhasil menyusun menu yang aman. Silakan coba lagi.";
+    if (err.status === 503) return "Layanan AI sedang tidak tersedia. Coba lagi dalam beberapa menit.";
+  }
+  return err instanceof Error ? err.message : "Terjadi kesalahan saat membuat meal plan.";
+}
 
 export function GeneratingScreen() {
   const router = useRouter();
@@ -44,8 +54,14 @@ export function GeneratingScreen() {
       saveMealPlan(result);
       router.replace("/dashboard");
     } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        // Token tidak ada/kedaluwarsa: "Coba Lagi" tidak akan berhasil, arahkan ke login.
+        clearAuthSession();
+        router.replace("/login");
+        return;
+      }
       requestStarted.current = false;
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan saat membuat meal plan.");
+      setError(errorMessage(err));
     }
   }, [router]);
 
@@ -81,15 +97,13 @@ export function GeneratingScreen() {
         <>
           <h1 className="mt-8 text-xl font-bold text-dietmate-deep">Menyiapkan Meal Plan-mu</h1>
           <p className="mt-3 max-w-[290px] text-sm leading-6 text-gray-500">
-            DietMate sedang menyiapkan rekomendasi berdasarkan profil, tujuan, dan preferensimu.
+            DietMate sedang memilih menu berdasarkan profil, tujuan, dan preferensimu.
           </p>
           <div className="mt-8 h-1.5 w-full max-w-[250px] overflow-hidden rounded-full bg-gray-100">
             <div className="h-full w-2/3 animate-pulse rounded-full bg-dietmate-accent" />
           </div>
           <p className="mt-5 text-[10px] text-gray-400">
-            {isMockMode()
-              ? "Mode demo: menggunakan data contoh, bukan hasil RAG."
-              : "Menghubungi backend DietMate..."}
+            Proses ini bisa memakan waktu hingga 1 menit.
           </p>
         </>
       )}

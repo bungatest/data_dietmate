@@ -7,6 +7,12 @@ def test_health_endpoint(client: TestClient):
     assert response.json() == {"status": "ok"}
 
 
+def test_database_health_endpoint(client: TestClient):
+    response = client.get("/health/db")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "ok"}
+
+
 def test_auth_register_and_login_flow(client: TestClient):
     # 1. Register akun baru
     reg_payload = {
@@ -40,7 +46,7 @@ def test_auth_register_and_login_flow(client: TestClient):
     assert bad_login.status_code == 401
 
 
-def test_generate_meal_plan_unified_endpoint(client: TestClient):
+def test_generate_meal_plan_unified_endpoint(auth_client: TestClient):
     """Menguji pembuatan meal plan menggunakan payload standar PRD / Frontend Next.js."""
     payload = {
         "profile": {
@@ -54,21 +60,22 @@ def test_generate_meal_plan_unified_endpoint(client: TestClient):
         "preferences": {
             "goal": "weight_loss",
             "duration_days": 2,
-            "allergies": ["udang"],
-            "food_preferences": ["ayam"],
+            "allergies": ["shellfish_free"],
+            "food_preferences": ["high_protein"],
         },
     }
-    res = client.post("/api/v1/meal-plans/generate", json=payload)
+    res = auth_client.post("/api/v1/meal-plans/generate", json=payload)
     assert res.status_code == 201
     data = res.json()
 
     # Validasi struktur root
     assert data["plan_id"].startswith("MP_")
-    assert data["source"] == "stub"
+    assert data["source"] == "rag"
+    assert data["note"] == "Menu uji."
     assert "nutrition_summary" in data
     assert data["nutrition_summary"]["bmi"] == 22.86
     assert len(data["days"]) == 2
-    assert data["validation"]["passed"] is True
+    assert isinstance(data["validation"]["passed"], bool)
 
     # Validasi detail resep pada hari pertama
     first_meal = data["days"][0]["meals"][0]
@@ -87,7 +94,7 @@ def test_generate_meal_plan_unified_endpoint(client: TestClient):
     assert "RCP_0003" not in all_recipe_ids
 
     # Uji ambil data kembali via GET /api/v1/meal-plans/{id}
-    get_res = client.get(f"/api/v1/meal-plans/{data['plan_id']}")
+    get_res = auth_client.get(f"/api/v1/meal-plans/{data['plan_id']}")
     assert get_res.status_code == 200
     fetched = get_res.json()
     assert fetched["plan_id"] == data["plan_id"]

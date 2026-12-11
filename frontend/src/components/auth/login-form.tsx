@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { PrimaryButton } from "@/components/ui/primary-button";
-import { getRouteAfterLogin, isMockAuthMode, loginAccount } from "@/lib/api/auth";
+import { getRouteAfterLogin, loginAccount } from "@/lib/api/auth";
 
 export function LoginForm() {
   const router = useRouter();
@@ -117,11 +117,6 @@ export function LoginForm() {
 
         {notice && <p className="mt-3 rounded-xl bg-dietmate-light px-3 py-2 text-[10px] leading-4 text-dietmate-dark">{notice}</p>}
         {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[10px] leading-4 text-red-700">{error}</p>}
-        {isMockAuthMode() && (
-          <p className="mt-3 text-[9px] leading-4 text-gray-400">
-            Mode demo: email dan kata sandi belum diverifikasi server. Gunakan untuk mencoba alur navigasi saja.
-          </p>
-        )}
 
         <div className="mt-7">
           <PrimaryButton type="submit" busy={busy}>Masuk</PrimaryButton>

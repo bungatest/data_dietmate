@@ -1,20 +1,34 @@
-"""Test perbaikan integrasi FE↔BE: kode alergi/preferensi frontend, kategori slot, token & kepemilikan plan."""
+"""Test integrasi FE↔BE dan pipeline RAG: kode alergi/preferensi, filter label, retry Gemini, token & kepemilikan plan."""
+
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, decode_access_token
 from app.db.database import _add_missing_columns
-from app.models.recipe import Recipe
+from app.models.recipe import LABEL_COLUMNS, Recipe
 from app.schemas.mealplan import RecipeDetail
 from app.services.mealplan_service import (
+    MAIN_PORTIONS,
+    STAPLE_PORTIONS,
     _build_recipe_detail,
     _split_ingredients,
     _split_instructions,
+    assign_servings,
 )
-from app.services.rag_service import RagResult, RagServiceError
-from app.services.validation_service import RecipeData, find_matching_allergens
+from app.rag import MEAL_SLOTS, AIServiceError, retriever
+from app.rag.build_index import build_index
+from app.rag.vector_store import RECIPE_COLLECTION, open_collection
+from app.services.validation_service import (
+    RecipeData,
+    check_draft,
+    check_meal_distribution,
+    find_matching_allergens,
+)
+from tests.conftest import fake_draft
 
 PROFILE = {
     "age": 25,
@@ -60,81 +74,201 @@ def test_shellfish_code_does_not_block_plain_fish():
     assert find_matching_allergens(recipe, ["shellfish_free"]) == []
 
 
-def test_generate_excludes_shellfish_with_frontend_code(client: TestClient):
-    res = client.post("/api/v1/meal-plans/generate", json=_payload(allergies=["shellfish_free"]))
+def test_generate_excludes_shellfish_with_frontend_code(auth_client: TestClient):
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload(allergies=["shellfish_free"]))
     assert res.status_code == 201
     assert "RCP_0003" not in _recipe_ids(res.json())
 
 
-def test_generate_vegetarian_excludes_meat(client: TestClient):
-    res = client.post("/api/v1/meal-plans/generate", json=_payload(food_preferences=["vegetarian"]))
+def test_generate_vegetarian_excludes_meat(auth_client: TestClient):
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload(food_preferences=["vegetarian"]))
     assert res.status_code == 201
-    # Hanya Tumis Labu Siam (RCP_0002) yang tidak mengandung daging/ayam/udang
-    assert set(_recipe_ids(res.json())) == {"RCP_0002"}
+    # Hanya Tumis Labu Siam (RCP_0002) + Nasi Putih (PKK_001) yang berlabel vegetarian
+    assert set(_recipe_ids(res.json())) == {"RCP_0002", "PKK_001"}
 
 
-def test_main_meals_skip_drink_and_sauce_categories(client: TestClient, db_session: Session):
-    db_session.add_all(
-        [
-            Recipe(recipe_id="RCP_9001", nama_masakan="Jus Jeruk", kategori="Minuman",
-                   kalori_kkal=650.0, protein_g=2.0, karbohidrat_g=150.0, lemak_g=1.0, bahan_bahan="- jeruk"),
-            Recipe(recipe_id="RCP_9002", nama_masakan="Sambal Matah", kategori="Saus dan Bumbu",
-                   kalori_kkal=650.0, protein_g=2.0, karbohidrat_g=20.0, lemak_g=60.0, bahan_bahan="- cabai"),
-        ]
+def test_too_strict_filters_are_rejected(auth_client: TestClient):
+    # 7 hari butuh >= 4 resep vegetarian per waktu makan (batas ulang 2x), data uji hanya punya 1.
+    res = auth_client.post(
+        "/api/v1/meal-plans/generate",
+        json=_payload(food_preferences=["vegetarian"], duration_days=7),
+    )
+    assert res.status_code == 422
+    assert "terlalu ketat" in res.json()["detail"]
+
+
+def test_unknown_allergy_code_is_rejected(auth_client: TestClient):
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload(allergies=["udang"]))
+    assert res.status_code == 422
+    with pytest.raises(ValueError, match="Alergi tidak dikenal"):
+        retriever.label_filters(["udang"], [])
+
+
+def test_queries_and_filters_follow_template():
+    assert retriever.label_filters(["egg_free", "nut_free"], ["vegetarian", "low_spicy"]) == {
+        "alergen_telur": False,
+        "alergen_kacang": False,
+        "vegetarian": True,
+        "pedas": False,
+    }
+    assert (
+        retriever.recipe_query("dinner", "lose_weight", ["high_protein", "vegetarian"])
+        == "makan malam tinggi protein, mengenyangkan, cocok untuk menurunkan berat badan"
+    )
+
+
+def test_index_contains_only_labeled_main_recipes(fake_rag, db_session: Session):
+    db_session.add(
+        Recipe(recipe_id="RCP_9001", nama_masakan="Jus Jeruk", kategori="Minuman", kalori_kkal=90.0,
+               jenis="pelengkap", **{column: False for column in LABEL_COLUMNS})
     )
     db_session.commit()
-    res = client.post("/api/v1/meal-plans/generate", json=_payload(duration_days=3))
+    build_index(db_session)
+    ids = set(open_collection(RECIPE_COLLECTION).get()["ids"])
+    assert ids == {"RCP_0001", "RCP_0002", "RCP_0003", "RCP_0073", "RCP_0100"}
+
+    db_session.add(Recipe(recipe_id="RCP_9002", nama_masakan="Belum Berlabel", jenis="utama"))
+    db_session.commit()
+    with pytest.raises(ValueError, match="belum berlabel"):
+        build_index(db_session)
+
+
+def test_gemini_only_gets_filtered_candidates(auth_client: TestClient, db_session: Session, fake_rag):
+    db_session.add(
+        Recipe(recipe_id="PKK_002", nama_masakan="Oatmeal", kalori_kkal=156.0, jenis="pokok",
+               **{column: column in {"cocok_sarapan", "vegetarian"} for column in LABEL_COLUMNS})
+    )
+    db_session.commit()
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload(allergies=["shellfish_free"]))
     assert res.status_code == 201
-    ids = _recipe_ids(res.json())
-    assert "RCP_9001" not in ids
-    assert "RCP_9002" not in ids
+    candidate_ids = fake_rag[0]["candidate_ids"]
+    assert "RCP_0003" not in {rid for ids in candidate_ids.values() for rid in ids}
+    assert set(candidate_ids["dinner"]) == {"RCP_0002", "RCP_0073", "RCP_0100"}
+    # Makanan pokok dipisah per waktu makan: oatmeal (cocok_sarapan saja) tidak ditawarkan untuk siang/malam.
+    staple_ids = {slot: sorted(ids) for slot, ids in fake_rag[0]["staple_ids"].items()}
+    assert staple_ids == {"breakfast": ["PKK_001", "PKK_002"], "lunch": ["PKK_001"], "dinner": ["PKK_001"]}
 
 
-def test_rag_uses_only_backend_filtered_candidates(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.RAG_ENABLED", True)
-
-    def fake_rank_recipes(*, all_recipes, candidates_by_slot, queries_by_slot):
-        assert all_recipes
-        assert set(candidates_by_slot) == {"breakfast", "lunch", "dinner"}
-        assert all(
-            "RCP_0003" not in {recipe.recipe_id for recipe in candidates}
-            for candidates in candidates_by_slot.values()
-        )
-        assert set(queries_by_slot) == {"breakfast", "lunch", "dinner"}
-        ranked = {
-            slot: [recipe.recipe_id for recipe in candidates]
-            for slot, candidates in candidates_by_slot.items()
-        }
-        return RagResult(ranked, [], "prompt", '{"ranked": true}', "qwen2.5")
-
-    monkeypatch.setattr(
-        "app.services.mealplan_service.rank_recipes_for_slots",
-        fake_rank_recipes,
+def test_assign_servings_hits_daily_target(db_session: Session):
+    recipes = {r.recipe_id: r for r in db_session.query(Recipe).all()}
+    target = SimpleNamespace(
+        target_calories=2400.0, macros=SimpleNamespace(protein_g=120.0, carbs_g=300.0, fat_g=80.0)
     )
-    response = client.post(
-        "/api/v1/meal-plans/generate",
-        json=_payload(allergies=["shellfish_free"], duration_days=1),
+    day = {"breakfast": ["RCP_0001"], "lunch": ["RCP_0100", "PKK_001"], "dinner": ["RCP_0073"]}
+    staples = {"breakfast": set(), "lunch": {"PKK_001"}, "dinner": set()}
+
+    result = assign_servings(day, recipes, staples, target)
+
+    assert [item["recipe_id"] for slot in MEAL_SLOTS for item in result[slot]] == [
+        "RCP_0001", "RCP_0100", "PKK_001", "RCP_0073"
+    ]
+    servings = {item["recipe_id"]: item["servings"] for slot in MEAL_SLOTS for item in result[slot]}
+    assert all(s in MAIN_PORTIONS for rid, s in servings.items() if rid != "PKK_001")
+    assert servings["PKK_001"] in STAPLE_PORTIONS
+    # Semua 1 porsi hanya 1832 kkal (-24%); porsi pilihan backend harus masuk ±10% dari 2400 kkal.
+    calories = sum(recipes[rid].kalori_kkal * s for rid, s in servings.items())
+    assert abs(calories - 2400) / 2400 <= 0.10
+    # Dan kalori tiap waktu makan masuk rentangnya: sarapan & malam 20–30%, siang 40–50%.
+    assert check_meal_distribution({"days": [result]}, recipes, 2400.0) == []
+
+
+def test_meal_distribution_flags_oversized_breakfast(db_session: Session):
+    recipes = {r.recipe_id: r for r in db_session.query(Recipe).all()}
+    day = {
+        "breakfast": [{"recipe_id": "RCP_0100", "servings": 2.0}],  # 1400 kkal = 58% dari 2400
+        "lunch": [{"recipe_id": "RCP_0073", "servings": 1.5}],  # 1050 kkal = 44%
+        "dinner": [{"recipe_id": "RCP_0002", "servings": 1.0}],  # 600 kkal = 25%
+    }
+    assert check_meal_distribution({"days": [day]}, recipes, 2400.0) == [
+        "Hari 1: sarapan 1400 kkal (58% kalori harian), di luar anjuran 20%–30% (480–720 kkal)."
+    ]
+
+
+def test_invalid_draft_is_retried_with_feedback(auth_client: TestClient, db_session: Session, fake_rag, monkeypatch):
+    calls = []
+
+    def first_bad_then_good(messages, candidate_ids, staple_ids, duration_days):
+        calls.append(messages)
+        draft = fake_draft(candidate_ids, staple_ids, duration_days)
+        if len(calls) == 1:
+            draft["days"][0]["dinner"].append(candidate_ids["dinner"][1])  # 2 resep utama
+        return draft
+
+    monkeypatch.setattr("app.rag.generator.generate_draft", first_bad_then_good)
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload())
+    assert res.status_code == 201
+    assert "tepat 1 resep utama" in calls[1][-1][1]  # pesan perbaikan berisi masalahnya
+    assert "servings" not in calls[1][-2][1]  # yang dikutip kembali adalah jawaban Gemini (ID saja)
+    # Draft yang melanggar aturan wajib tidak dipilih sebagai hasil akhir.
+    first_day = res.json()["days"][0]["meals"]
+    assert [m["meal_type"] for m in first_day if not m["recipe"]["id"].startswith("PKK")].count("dinner") == 1
+
+    from app.models.generation_log import GenerationLog
+
+    assert db_session.query(GenerationLog).one().attempts == len(calls) > 1
+
+
+def test_still_unsafe_after_all_attempts_returns_502(auth_client: TestClient, monkeypatch):
+    def always_two_mains(messages, candidate_ids, staple_ids, duration_days):
+        draft = fake_draft(candidate_ids, staple_ids, duration_days)
+        draft["days"][0]["dinner"].append(candidate_ids["dinner"][0])
+        return draft
+
+    monkeypatch.setattr("app.rag.generator.generate_draft", always_two_mains)
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload())
+    assert res.status_code == 502
+    assert "tepat 1 resep utama" in res.json()["detail"]
+
+
+def test_ai_service_failure_is_returned_as_service_unavailable(auth_client: TestClient, monkeypatch):
+    def fail(*_args):
+        raise AIServiceError("Indeks ChromaDB 'resep' kosong.")
+
+    monkeypatch.setattr("app.rag.retriever.retrieve_guidelines", fail)
+    res = auth_client.post("/api/v1/meal-plans/generate", json=_payload())
+    assert res.status_code == 503
+    assert res.json()["detail"] == "Indeks ChromaDB 'resep' kosong."
+
+
+def test_recent_plans_are_excluded_from_candidates(auth_client: TestClient, monkeypatch):
+    excluded = []
+    real_retrieve = retriever.retrieve_recipe_ids
+
+    def recording_retrieve(slot, query, labels, exclude_ids, k):
+        excluded.append(set(exclude_ids))
+        return real_retrieve(slot, query, labels, exclude_ids, k)
+
+    monkeypatch.setattr("app.rag.retriever.retrieve_recipe_ids", recording_retrieve)
+    first = auth_client.post("/api/v1/meal-plans/generate", json=_payload(duration_days=1)).json()
+    assert excluded[0] == set()
+    excluded.clear()
+    auth_client.post("/api/v1/meal-plans/generate", json=_payload(duration_days=1))
+    assert excluded[0] == set(_recipe_ids(first))
+
+
+def test_check_draft_rules(db_session: Session):
+    recipes = {r.recipe_id: r for r in db_session.query(Recipe).all()}
+    candidates = {"breakfast": {"RCP_0001"}, "lunch": {"RCP_0100"}, "dinner": {"RCP_0100"}}
+    day = {
+        "breakfast": [{"recipe_id": "RCP_0001", "servings": 3.5}],
+        "lunch": [{"recipe_id": "RCP_0100", "servings": 1.0}, {"recipe_id": "PKK_001", "servings": 1.5}],
+        "dinner": [{"recipe_id": "RCP_0100", "servings": 1.0}, {"recipe_id": "PKK_001", "servings": 1.0}],
+    }
+    hard, soft = check_draft(
+        {"days": [day, day]},
+        duration_days=2,
+        candidate_ids=candidates,
+        staple_ids={"breakfast": set(), "lunch": {"PKK_001"}, "dinner": set()},
+        recipes=recipes,
+        labels={"alergen_telur": False},
     )
-
-    assert response.status_code == 201
-    assert response.json()["source"] == "rag"
-    assert "RCP_0003" not in _recipe_ids(response.json())
-
-
-def test_rag_runtime_failure_is_returned_as_service_unavailable(client: TestClient, monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.RAG_ENABLED", True)
-
-    def fail_rag(**_kwargs):
-        raise RagServiceError("Ollama belum tersedia.")
-
-    monkeypatch.setattr("app.services.mealplan_service.rank_recipes_for_slots", fail_rag)
-    response = client.post(
-        "/api/v1/meal-plans/generate",
-        json=_payload(duration_days=1),
-    )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Ollama belum tersedia."
+    assert any("porsi 3.5" in v for v in hard)  # resep utama maksimal 3 porsi
+    assert any("RCP_0001 melanggar alergen_telur" in v for v in hard)
+    # Makanan pokok yang tidak cocok untuk waktu makan itu (di sini: malam) ditolak.
+    assert any(v.startswith("Hari 1 dinner: harus tepat 1 resep utama") for v in hard)
+    assert not any("lunch: harus tepat" in v for v in hard)
+    # Resep utama yang sama di hari berurutan hanya peringatan (soft), bukan penolakan.
+    assert len(soft) == 2 and all(v.startswith("Hari 2:") for v in soft)
 
 
 def test_recipe_detail_preserves_dataset_source_url():
@@ -215,9 +349,9 @@ def test_progress_and_plan_ownership_are_per_user(client: TestClient):
     other = client.get(f"/api/v1/meal-plans/{plan_id}", headers={"Authorization": f"Bearer {token_b}"})
     anonymous = client.get(f"/api/v1/meal-plans/{plan_id}")
     assert own.status_code == 200
-    assert own.json()["source"] == "stub"
+    assert own.json()["source"] == "rag"
     assert other.status_code == 404
-    assert anonymous.status_code == 404
+    assert anonymous.status_code == 401  # wajib login
 
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token_a}"})
     assert me.status_code == 200
@@ -253,13 +387,14 @@ def test_add_missing_columns_upgrades_old_meal_plans_table():
 
 # ---------- Hanya 3 waktu makan (tanpa snack) ----------
 
-def test_meal_plan_has_exactly_three_meals_per_day(client: TestClient):
+def test_meal_plan_has_exactly_three_meals_per_day(auth_client: TestClient):
     payload = _payload(duration_days=3)
     payload["meals_per_day"] = 5  # field lama diabaikan
-    res = client.post("/api/v1/meal-plans/generate", json=payload)
+    res = auth_client.post("/api/v1/meal-plans/generate", json=payload)
     assert res.status_code == 201
     for day in res.json()["days"]:
-        assert [m["meal_type"] for m in day["meals"]] == ["breakfast", "lunch", "dinner"]
+        # Satu waktu makan bisa berisi resep utama + makanan pokok, jadi meal_type boleh berulang berurutan.
+        assert list(dict.fromkeys(m["meal_type"] for m in day["meals"])) == ["breakfast", "lunch", "dinner"]
 
 
 def test_snack_meal_type_is_rejected_by_validation_endpoint(client: TestClient):
@@ -273,3 +408,30 @@ def test_snack_meal_type_is_rejected_by_validation_endpoint(client: TestClient):
         },
     )
     assert res.status_code == 422
+
+
+# ---------- Generate wajib login ----------
+
+def test_generate_and_plan_detail_require_login(client: TestClient, db_session: Session):
+    from app.models.generation_log import GenerationLog
+
+    res = client.post("/api/v1/meal-plans/generate", json=_payload())
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Silakan login terlebih dahulu."
+    assert db_session.query(GenerationLog).count() == 0  # ditolak sebelum generate berjalan
+
+    assert client.get("/api/v1/meal-plans/MP_apa_saja").status_code == 401
+
+
+def test_legacy_plan_without_owner_is_not_readable(client: TestClient, db_session: Session):
+    from app.models.meal_plan import MealPlan
+
+    token = _register(client, "lama@example.com")
+    headers = {"Authorization": f"Bearer {token}"}
+    plan_id = client.post("/api/v1/meal-plans/generate", json=_payload(), headers=headers).json()["plan_id"]
+
+    # Simulasikan plan lama yang dibuat anonim sebelum generate wajib login
+    db_session.query(MealPlan).filter(MealPlan.plan_id == plan_id).update({"user_id": None})
+    db_session.commit()
+
+    assert client.get(f"/api/v1/meal-plans/{plan_id}", headers=headers).status_code == 404

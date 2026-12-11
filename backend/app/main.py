@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Inisialisasi tabel database saat aplikasi dijalankan."""
+    # Inisialisasi database 
     try:
         init_db()
     except SQLAlchemyError as exc:
@@ -35,15 +35,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    # Next.js may pick another port (for example 3001) when 3000 is occupied.
-    # Permit local development origins while keeping production origins explicit.
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=settings.effective_cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Parent Router Prefix /api/v1 (Sesuai PRD Section 5.1)
+# Parent Router Prefix /api/v1
 api_v1 = APIRouter(prefix="/api/v1")
 api_v1.include_router(auth.router)
 api_v1.include_router(users.router)
@@ -52,5 +50,5 @@ api_v1.include_router(mealplan.router, prefix="/meal-plans")
 
 app.include_router(api_v1)
 
-# Health check tetap di root
+# Health check 
 app.include_router(health.router)

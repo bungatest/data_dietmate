@@ -246,7 +246,7 @@ export function PreferencesForm() {
           <div className="flex gap-2">
             <Icon name="info" size={15} className="mt-0.5 shrink-0" />
             <p>
-              Pada mode demo, hasil menu menggunakan data contoh. Setelah FastAPI dan RAG tersedia, pilihan ini akan dikirim ke backend untuk retrieval resep dan validasi nutrisi.
+              Pilihan ini dipakai AI untuk mencari resep yang cocok. Alergi selalu dikecualikan, lalu nutrisi menu dicek ulang oleh sistem.
             </p>
           </div>
         </section>

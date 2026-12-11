@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+
+# Database lokal SQLite (bisa berisi akun pengguna) - jangan di-commit
+*.db
+*.sqlite3

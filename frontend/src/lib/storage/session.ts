@@ -8,7 +8,6 @@ import type { DietMateUser } from "@/types/auth";
 const KEYS = {
   currentUser: "dietmate:v1:current-user",
   accessToken: "dietmate:v1:access-token",
-  mockAccount: "dietmate:v1:mock-account",
   profile: "dietmate:v1:profile",
   preferences: "dietmate:v1:preferences",
   mealPlan: "dietmate:v1:meal-plan"
@@ -41,9 +40,6 @@ export const saveCurrentUser = (value: DietMateUser) =>
 export const getAccessToken = () => readValue<string>(KEYS.accessToken);
 export const saveAccessToken = (value: string) =>
   writeValue(KEYS.accessToken, value);
-export const getMockAccount = () => readValue<DietMateUser>(KEYS.mockAccount);
-export const saveMockAccount = (value: DietMateUser) =>
-  writeValue(KEYS.mockAccount, value);
 
 export const getProfile = () => readValue<UserProfile>(KEYS.profile);
 export const saveProfile = (value: UserProfile) =>
@@ -67,11 +63,7 @@ export function getLocalAccountProgress() {
   };
 }
 
-/**
- * Logout hanya menghapus identitas sesi aktif. Data profil dan meal plan
- * tetap ada pada sesi demo agar alur login ulang dapat diuji.
- * Pada production, data permanen harus dimuat dari backend per akun.
- */
+/** Menghapus identitas sesi aktif (dipakai saat token kedaluwarsa). */
 export function clearAuthSession(): void {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem(KEYS.currentUser);

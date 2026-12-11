@@ -63,7 +63,8 @@ export const ALLERGY_OPTIONS = [
   { value: "nut_free", label: "Tanpa kacang" },
   { value: "shellfish_free", label: "Tanpa kerang/udang" },
   { value: "dairy_free", label: "Tanpa susu" },
-  { value: "gluten_free", label: "Bebas gluten" }
+  { value: "gluten_free", label: "Bebas gluten" },
+  { value: "egg_free", label: "Tanpa telur" }
 ];
 
 export const FOOD_PREFERENCE_OPTIONS = [

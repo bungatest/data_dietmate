@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { registerAccount, isMockAuthMode } from "@/lib/api/auth";
+import { registerAccount } from "@/lib/api/auth";
 import { Icon } from "@/components/ui/icon";
 import { PrimaryButton } from "@/components/ui/primary-button";
 
@@ -144,12 +144,6 @@ export function RegisterForm() {
         {error && (
           <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[10px] leading-4 text-red-700">
             {error}
-          </p>
-        )}
-
-        {isMockAuthMode() && (
-          <p className="mt-3 text-[9px] leading-4 text-gray-400">
-            Mode demo: pendaftaran belum membuat akun permanen. Autentikasi sebenarnya akan menggunakan FastAPI.
           </p>
         )}
 

@@ -105,7 +105,7 @@ export function ProfileForm() {
 
   return (
     <main className="min-h-dvh bg-[#F7F9F8]">
-      <AppHeader title="Register & Profil Fisik" step="Langkah 1/2" backHref="/home" />
+      <AppHeader title="Register & Profil Fisik" step="Langkah 1/2" backHref="/pengaturan" />
 
       <form onSubmit={handleSubmit} className="space-y-5 px-5 pb-8 pt-5">
         <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">

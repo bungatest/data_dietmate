@@ -11,7 +11,6 @@ import type {
 } from "@/types/dietmate";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "");
-const USE_MOCK_API = process.env.NEXT_PUBLIC_USE_MOCK_API === "true";
 
 interface StoredProfileResponse {
   profile: UserProfile | null;
@@ -62,18 +61,16 @@ async function authorizedRequest<T>(
   return body as T;
 }
 
-/** Simpan profil fisik ke backend (tabel user_profiles). No-op pada mode demo. */
+/** Simpan profil fisik ke backend (tabel user_profiles). */
 export async function saveProfileRemote(profile: UserProfile): Promise<void> {
-  if (USE_MOCK_API) return;
   await authorizedRequest<StoredProfileResponse>("/api/v1/users/me/profile", {
     method: "PUT",
     body: profile
   });
 }
 
-/** Simpan preferensi diet ke backend. No-op pada mode demo. */
+/** Simpan preferensi diet ke backend. */
 export async function savePreferencesRemote(preferences: DietPreferences): Promise<void> {
-  if (USE_MOCK_API) return;
   await authorizedRequest<StoredProfileResponse>("/api/v1/users/me/preferences", {
     method: "PUT",
     body: preferences
@@ -85,8 +82,6 @@ export async function savePreferencesRemote(preferences: DietPreferences): Promi
  * agar login di browser/perangkat lain langsung mendapat data akun yang sama.
  */
 export async function hydrateAccountData(): Promise<void> {
-  if (USE_MOCK_API) return;
-
   const stored = await authorizedRequest<StoredProfileResponse>("/api/v1/users/me/profile");
   if (stored.profile) saveProfile(stored.profile);
   if (stored.preferences) savePreferences(stored.preferences);

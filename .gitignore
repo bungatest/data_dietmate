@@ -6,10 +6,6 @@ backend/.env
 frontend/.env.local
 frontend/.env.*.local
 
-# Vector database
-chroma_db/
-rag/chroma_db/
-
 # Python caches and virtual environments
 __pycache__/
 *.py[cod]
