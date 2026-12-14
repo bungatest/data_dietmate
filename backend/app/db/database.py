@@ -12,6 +12,8 @@ def _build_engine():
     is_sqlite = database_url.startswith("sqlite")
     if is_sqlite:
         return create_engine(database_url, connect_args={"check_same_thread": False})
+    if database_url.startswith("postgresql://"):
+        database_url = "postgresql+psycopg2://" + database_url[len("postgresql://"):]
     return create_engine(
         database_url,
         connect_args={"connect_timeout": settings.DB_CONNECT_TIMEOUT},
