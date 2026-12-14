@@ -226,7 +226,7 @@ def assign_servings(
         ]
         outside = sum(abs(dev) > tol for dev, tol in zip(deviations, tolerances)) + sum(e > 0 for e in slot_excess)
         distance = sum((dev / tol) ** 2 for dev, tol in zip(deviations, tolerances))
-        distance += sum((excess / tolerances[0]) ** 2 for excess in slot_excess)
+        distance += 2.0 * sum((excess / tolerances[0]) ** 2 for excess in slot_excess)
         return outside, distance
 
     # shortcut: coba semua kombinasi (≤24³ per hari); bila 1 waktu makan boleh >2 item

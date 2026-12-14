@@ -12,6 +12,9 @@ from app.services.macro_service import (
     DEFAULT_CARBS_PCT,
     DEFAULT_FAT_PCT,
     DEFAULT_PROTEIN_PCT,
+    HIGH_PROTEIN_CARBS_PCT,
+    HIGH_PROTEIN_FAT_PCT,
+    HIGH_PROTEIN_PROTEIN_PCT,
     calculate_macros,
 )
 
@@ -31,10 +34,16 @@ def calculate_user_nutrition(profile: UserProfile) -> NutritionResult:
     target_calories = calculate_target_calories(tdee=tdee, diet_goal=profile.diet_goal)
     warnings = get_calorie_warnings(target_calories=target_calories)
 
+    allow_high_protein = False
     if profile.macro_distribution is not None:
         carbs_pct = profile.macro_distribution.carbs_pct
         protein_pct = profile.macro_distribution.protein_pct
         fat_pct = profile.macro_distribution.fat_pct
+    elif "high_protein" in profile.preferences:
+        carbs_pct = HIGH_PROTEIN_CARBS_PCT
+        protein_pct = HIGH_PROTEIN_PROTEIN_PCT
+        fat_pct = HIGH_PROTEIN_FAT_PCT
+        allow_high_protein = True
     else:
         carbs_pct = DEFAULT_CARBS_PCT
         protein_pct = DEFAULT_PROTEIN_PCT
@@ -45,6 +54,7 @@ def calculate_user_nutrition(profile: UserProfile) -> NutritionResult:
         carbs_pct=carbs_pct,
         protein_pct=protein_pct,
         fat_pct=fat_pct,
+        allow_high_protein=allow_high_protein,
     )
 
     return NutritionResult(

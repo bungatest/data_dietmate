@@ -1,7 +1,13 @@
+import logging
+import re
+
 from langchain_core.documents import Document
+from app.core.config import settings
 from app.rag import AIServiceError
 from app.rag.vector_store import GUIDELINE_COLLECTION, RECIPE_COLLECTION, open_index
 from app.schemas.user import UserProfile
+
+logger = logging.getLogger(__name__)
 
 SLOT_FILTERS = {"breakfast": "cocok_sarapan", "lunch": "cocok_siang", "dinner": "cocok_malam"}
 SLOT_WORDS = {"breakfast": "sarapan", "lunch": "makan siang", "dinner": "makan malam"}
@@ -77,8 +83,26 @@ def retrieve_recipe_ids(
 def retrieve_guidelines(query: str, k: int = 3) -> list[str]:
     return [doc.page_content for doc in _search(GUIDELINE_COLLECTION, query, k, None)]
 
+def _keyword_search(store, query: str, k: int, where: dict | None) -> list[Document]:
+    """Fallback pencarian lokal pada ChromaDB saat endpoint embedding tidak tersedia."""
+    raw = store._collection.get(where=where, include=["documents", "metadatas"])
+    docs = raw.get("documents") or []
+    metas = raw.get("metadatas") or []
+    tokens = {tok for tok in re.findall(r"\w+", query.lower()) if len(tok) > 2}
+    scored: list[tuple[int, Document]] = []
+    for text, meta in zip(docs, metas):
+        content = text or ""
+        content_lower = content.lower()
+        score = sum(1 for tok in tokens if tok in content_lower)
+        scored.append((score, Document(page_content=content, metadata=meta or {})))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [doc for _, doc in scored[:k]]
+
+
 def _search(collection: str, query: str, k: int, where: dict | None) -> list[Document]:
     store = open_index(collection)
+    if settings.LLM_BASE_URL:
+        return _keyword_search(store, query, k, where)
     try:
         return store.similarity_search(query, k=k, filter=where)
     except Exception as exc:  # error embedding Gemini (kuota/jaringan) atau ChromaDB

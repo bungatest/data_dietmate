@@ -7,11 +7,14 @@ from app.rag import MEAL_SLOTS, AIServiceError
 def get_chat_model() -> ChatGoogleGenerativeAI:
     if not settings.GOOGLE_API_KEY:
         raise AIServiceError("GOOGLE_API_KEY belum diisi di backend/.env.")
-    return ChatGoogleGenerativeAI(
-        model=settings.LLM_MODEL,
-        google_api_key=settings.GOOGLE_API_KEY,
-        timeout=settings.LLM_TIMEOUT_SECONDS,
-    )
+    kwargs: dict[str, Any] = {
+        "model": settings.LLM_MODEL,
+        "google_api_key": settings.GOOGLE_API_KEY,
+        "timeout": settings.LLM_TIMEOUT_SECONDS,
+    }
+    if settings.LLM_BASE_URL:
+        kwargs["base_url"] = settings.LLM_BASE_URL
+    return ChatGoogleGenerativeAI(**kwargs)
 
 def _draft_schema(
     candidate_ids: dict[str, list[str]], staple_ids: dict[str, list[str]], duration_days: int
@@ -46,12 +49,25 @@ def generate_draft(
 ) -> dict:
     # Mengirim prompt ke Gemini dan mengembalikan pilihan menu (ID)
     schema = _draft_schema(candidate_ids, staple_ids, duration_days)
-    try:
-        result = get_chat_model().with_structured_output(schema, include_raw=True).invoke(messages)
-    except AIServiceError:
-        raise
-    except Exception as exc:
-        raise AIServiceError(f"Gagal meminta meal plan ke Gemini ({settings.LLM_MODEL}): {exc}") from exc
-    if result["parsed"] is None:
-        raise AIServiceError("Gemini mengembalikan jawaban yang tidak sesuai format JSON meal plan.")
-    return result["parsed"].model_dump()
+    structured = get_chat_model().with_structured_output(schema, include_raw=True)
+    last_error: Exception | None = None
+    for _ in range(2):
+        try:
+            result = structured.invoke(messages)
+        except AIServiceError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            continue
+        if result.get("parsed") is not None:
+            return result["parsed"].model_dump()
+        raw = result.get("raw")
+        content = getattr(raw, "content", None)
+        if isinstance(content, str) and content.strip().startswith("{"):
+            try:
+                return schema.model_validate_json(content).model_dump()
+            except Exception as exc:
+                last_error = exc
+    if last_error is not None:
+        raise AIServiceError(f"Gagal meminta meal plan ke Gemini ({settings.LLM_MODEL}): {last_error}") from last_error
+    raise AIServiceError("Gemini mengembalikan jawaban yang tidak sesuai format JSON meal plan.")

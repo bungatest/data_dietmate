@@ -1,3 +1,4 @@
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.user_profile import UserProfileRecord
@@ -69,8 +70,18 @@ def upsert_profile(
     """Membuat atau memperbarui profil (dan opsional preferensi) user."""
     record = get_profile_record(db, user_id)
     if record is None:
-        record = UserProfileRecord(user_id=user_id, allergies=[], food_preferences=[])
-        db.add(record)
+        try:
+            with db.begin_nested():
+                record = UserProfileRecord(user_id=user_id, allergies=[], food_preferences=[])
+                _apply_profile(record, profile)
+                if preferences is not None:
+                    _apply_preferences(record, preferences)
+                db.add(record)
+                db.flush()
+        except IntegrityError:
+            record = get_profile_record(db, user_id)
+            if record is None:
+                raise
     _apply_profile(record, profile)
     if preferences is not None:
         _apply_preferences(record, preferences)

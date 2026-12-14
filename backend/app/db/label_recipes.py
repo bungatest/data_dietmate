@@ -71,7 +71,9 @@ def label_missing_recipes() -> None:
     todo = [row for row in rows if row["recipe_id"] not in done]
     print(f"{len(done)} resep sudah berlabel, {len(todo)} resep akan dilabeli.")
 
-    model = get_chat_model().with_structured_output(LabelBatch)
+    import json
+
+    model = get_chat_model().with_structured_output(LabelBatch, include_raw=True, method="json_schema")
     is_new_file = not ENRICHED_CSV_PATH.exists()
     with ENRICHED_CSV_PATH.open("a", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=[*rows[0].keys(), *LABEL_FIELDS])
@@ -79,10 +81,15 @@ def label_missing_recipes() -> None:
             writer.writeheader()
         for start in range(0, len(todo), BATCH_SIZE):
             batch = todo[start : start + BATCH_SIZE]
-            result = model.invoke(
+            resp = model.invoke(
                 [("system", INSTRUCTIONS), ("human", "\n\n".join(map(_recipe_block, batch)))]
             )
-            labels = {label.recipe_id: label for label in result.labels}
+            parsed = resp.get("parsed")
+            if parsed is None:
+                raw_text = getattr(resp.get("raw"), "content", "")
+                obj = json.loads(raw_text)
+                parsed = LabelBatch(labels=obj) if isinstance(obj, list) else LabelBatch.model_validate(obj)
+            labels = {label.recipe_id: label for label in parsed.labels}
             for row in batch:
                 label = labels.get(row["recipe_id"])
                 if label is None:

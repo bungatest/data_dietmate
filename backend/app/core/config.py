@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     # RAG
     GOOGLE_API_KEY: str | None = None
     LLM_MODEL: str = "gemini-3.5-flash-lite"
+    LLM_BASE_URL: str | None = None
     LLM_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0)
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     CHROMA_PATH: str = "chroma_db"
