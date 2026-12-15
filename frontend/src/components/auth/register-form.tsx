@@ -13,7 +13,6 @@ export function RegisterForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,10 +31,6 @@ export function RegisterForm() {
     }
     if (password !== confirmPassword) {
       setError("Konfirmasi kata sandi belum sama.");
-      return;
-    }
-    if (!acceptedTerms) {
-      setError("Kamu perlu menyetujui Syarat & Ketentuan terlebih dahulu.");
       return;
     }
 
@@ -130,16 +125,6 @@ export function RegisterForm() {
             />
           </label>
         </div>
-
-        <label className="mt-4 flex items-start gap-2 text-[10px] leading-4 text-gray-500">
-          <input
-            type="checkbox"
-            checked={acceptedTerms}
-            onChange={(event) => setAcceptedTerms(event.target.checked)}
-            className="mt-0.5 h-3.5 w-3.5 accent-[#28543C]"
-          />
-          <span>Saya menyetujui <span className="font-semibold text-dietmate-dark">Syarat & Ketentuan</span> DietMate.</span>
-        </label>
 
         {error && (
           <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[10px] leading-4 text-red-700">
