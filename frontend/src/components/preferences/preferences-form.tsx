@@ -159,9 +159,6 @@ export function PreferencesForm() {
               );
             })}
           </div>
-          <p className="mt-2 text-[9px] leading-4 text-gray-400">
-            Penyesuaian defisit 500 kkal dan surplus 300 kkal mengikuti aturan awal proposal untuk prototipe. Backend tetap perlu mengevaluasi keamanan dan kesesuaian target sebelum rekomendasi ditampilkan.
-          </p>
         </section>
 
         <section>

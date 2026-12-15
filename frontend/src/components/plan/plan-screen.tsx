@@ -16,11 +16,6 @@ const MEAL_LABELS: Record<MealType, string> = {
   dinner: "Makan malam"
 };
 
-const SOURCE_LABELS: Record<MealPlanResponse["source"], string> = {
-  stub: "DATABASE",
-  rag: "AI · RAG"
-};
-
 export function PlanScreen() {
   const router = useRouter();
   const [plan, setPlan] = useState<MealPlanResponse | null>(null);
@@ -71,9 +66,6 @@ export function PlanScreen() {
                 {summary.target_calories_kcal.toLocaleString("id-ID")} <span className="text-xs font-medium">kcal</span>
               </p>
             </div>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-[9px]">
-              {SOURCE_LABELS[plan.source] ?? plan.source}
-            </span>
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/15 pt-3">
             <div>
@@ -95,15 +87,6 @@ export function PlanScreen() {
           <section className="rounded-xl border border-gray-200 bg-white p-3">
             <p className="mb-1 text-[10px] font-bold text-gray-700">Alasan pemilihan menu</p>
             <p className="text-[10px] leading-4 text-gray-500">{plan.note}</p>
-          </section>
-        )}
-
-        {plan.validation.warnings.length > 0 && (
-          <section className="rounded-xl border border-gray-200 bg-white p-3">
-            <p className="mb-1 text-[10px] font-bold text-gray-700">Catatan validasi</p>
-            {plan.validation.warnings.map((warning) => (
-              <p key={warning} className="text-[10px] leading-4 text-gray-500">• {warning}</p>
-            ))}
           </section>
         )}
 
