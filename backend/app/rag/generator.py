@@ -1,3 +1,4 @@
+import re
 from typing import Any, Literal
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field, create_model
@@ -41,6 +42,26 @@ def _draft_schema(
         note=(str, Field(description="1–2 kalimat alasan pemilihan menu berdasarkan pedoman gizi")),
     )
 
+def _extract_json_text(raw: Any) -> str | None:
+    content = getattr(raw, "content", None)
+    if isinstance(content, list):
+        parts = [
+            item.get("text", "")
+            for item in content
+            if isinstance(item, dict) and item.get("type") == "text"
+        ]
+        text = "\n".join(parts)
+    elif isinstance(content, str):
+        text = content
+    else:
+        return None
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        return text[start : end + 1]
+    return None
+
+
 def generate_draft(
     messages: list[tuple[str, str]],
     candidate_ids: dict[str, list[str]],
@@ -49,23 +70,32 @@ def generate_draft(
 ) -> dict:
     # Mengirim prompt ke Gemini dan mengembalikan pilihan menu (ID)
     schema = _draft_schema(candidate_ids, staple_ids, duration_days)
-    structured = get_chat_model().with_structured_output(schema, include_raw=True)
+    chat = get_chat_model()
+    structured = chat.with_structured_output(schema, include_raw=True)
     last_error: Exception | None = None
-    for _ in range(2):
+    for attempt in range(2):
         try:
-            result = structured.invoke(messages)
+            if attempt == 0:
+                result = structured.invoke(messages)
+                if result.get("parsed") is not None:
+                    return result["parsed"].model_dump()
+                raw = result.get("raw")
+            else:
+                json_hint = (
+                    f"Balas HANYA dengan 1 objek JSON valid (tanpa markdown) berisi key 'days' "
+                    f"(tepat {duration_days} objek dengan key 'breakfast', 'lunch', 'dinner' berupa list ID resep) "
+                    f"dan key 'note' (string singkat)."
+                )
+                raw = chat.invoke([*messages, ("human", json_hint)])
         except AIServiceError:
             raise
         except Exception as exc:
             last_error = exc
             continue
-        if result.get("parsed") is not None:
-            return result["parsed"].model_dump()
-        raw = result.get("raw")
-        content = getattr(raw, "content", None)
-        if isinstance(content, str) and content.strip().startswith("{"):
+        json_text = _extract_json_text(raw)
+        if json_text:
             try:
-                return schema.model_validate_json(content).model_dump()
+                return schema.model_validate_json(json_text).model_dump()
             except Exception as exc:
                 last_error = exc
     if last_error is not None:
