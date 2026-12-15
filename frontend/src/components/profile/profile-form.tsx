@@ -227,7 +227,7 @@ export function ProfileForm() {
 
         <section className="rounded-[22px] bg-[#244735] p-4 text-white shadow-soft">
           <div className="mb-3 flex items-center justify-between">
-            <p className="text-[11px] font-medium text-[#BFE4CD]">Estimasi otomatis (preview)</p>
+            <p className="text-[11px] font-medium text-[#BFE4CD]">Estimasi otomatis</p>
             <span className="h-2 w-2 rounded-full bg-[#62D59A]" />
           </div>
 
@@ -268,7 +268,7 @@ export function ProfileForm() {
             </div>
           )}
           <p className="mt-3 border-t border-white/15 pt-3 text-[9px] leading-4 text-white/60">
-            Nilai ini hanya preview di browser. Perhitungan dan validasi final dilakukan backend FastAPI.
+            Dihitung dari tinggi, berat, usia, dan tingkat aktivitas
           </p>
         </section>
 
