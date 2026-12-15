@@ -327,7 +327,28 @@ export const RECIPE_IMAGE_BY_ID: Record<string, string> = {
   "RCP_0324": "/images/recipes/High Protein Oatmeal Recipe.jpg",
   "RCP_0325": "/images/recipes/Healthy Chicken Pad Thai (Noodle-free!).png",
   "RCP_0326": "/images/recipes/Slow Cooker Beef and Bean Chili.jpg",
-  "RCP_0327": "/images/recipes/Cheesy Chicken Skillet with Broccoli and Rice.jpg"
+  "RCP_0327": "/images/recipes/Cheesy Chicken Skillet with Broccoli and Rice.jpg",
+  "PKK_001": "/images/recipes/roti-gandum.jpg",
+  "PKK_002": "/images/recipes/roti-tawar.jpg",
+  "PKK_003": "/images/recipes/oatmeal.jpg",
+  "PKK_004": "/images/recipes/kentang-rebus.jpg",
+  "PKK_005": "/images/recipes/ubi-jalar-rebus.jpg",
+  "PKK_006": "/images/recipes/jagung-rebus.jpg",
+  "RCP_0328": "/images/recipes/savory-tempeh-and-edamame-power-hash.jpg",
+  "RCP_0329": "/images/recipes/high-protein-chicken-and-tofu-breakfast-burrito.jpg",
+  "RCP_0330": "/images/recipes/ultimate-chia-and-oat-protein-power-bowl.jpg",
+  "RCP_0331": "/images/recipes/crispy-tofu-and-edamame-scramble-toast.jpg",
+  "RCP_0332": "/images/recipes/savory-smoked-salmon-and-greek-yogurt-toast.jpg",
+  "RCP_0333": "/images/recipes/high-protein-tuna-and-avocado-breakfast-bowl.jpg",
+  "RCP_0334": "/images/recipes/creamy-berry-and-cottage-cheese-power-bowl.jpg",
+  "RCP_0335": "/images/recipes/smoky-tempeh-breakfast-hash.jpg",
+  "RCP_0336": "/images/recipes/sweet-greek-yogurt-and-tempeh-crunch-parfait.jpg",
+  "RCP_0337": "/images/recipes/savory-tofu-and-edamame-quinoa-bowl.jpg",
+  "RCP_0338": "/images/recipes/warm-chicken-and-quinoa-soy-porridge.jpg",
+  "RCP_0339": "/images/recipes/high-protein-soy-and-edamame-smoothie.jpg",
+  "RCP_0340": "/images/recipes/bubur-ayam-suwir-dan-orak-arik-tempe-tahu.jpg",
+  "RCP_0341": "/images/recipes/greek-yogurt-oat-and-chia-bowl.jpg",
+  "RCP_0342": "/images/recipes/nasi-merah-ayam-suwir-tuna-tahu-tempe.jpg"
 };
 
 export const RECIPE_IMAGE_BY_NAME: Record<string, string> = {
@@ -657,7 +678,28 @@ export const RECIPE_IMAGE_BY_NAME: Record<string, string> = {
   "high protein oatmeal recipe": "/images/recipes/High Protein Oatmeal Recipe.jpg",
   "healthy chicken pad thai noodle free": "/images/recipes/Healthy Chicken Pad Thai (Noodle-free!).png",
   "slow cooker beef and bean chili": "/images/recipes/Slow Cooker Beef and Bean Chili.jpg",
-  "cheesy chicken skillet with broccoli and rice": "/images/recipes/Cheesy Chicken Skillet with Broccoli and Rice.jpg"
+  "cheesy chicken skillet with broccoli and rice": "/images/recipes/Cheesy Chicken Skillet with Broccoli and Rice.jpg",
+  "roti gandum": "/images/recipes/roti-gandum.jpg",
+  "roti tawar": "/images/recipes/roti-tawar.jpg",
+  "oatmeal": "/images/recipes/oatmeal.jpg",
+  "kentang rebus": "/images/recipes/kentang-rebus.jpg",
+  "ubi jalar rebus": "/images/recipes/ubi-jalar-rebus.jpg",
+  "jagung rebus": "/images/recipes/jagung-rebus.jpg",
+  "savory tempeh and edamame power hash": "/images/recipes/savory-tempeh-and-edamame-power-hash.jpg",
+  "high protein chicken and tofu breakfast burrito": "/images/recipes/high-protein-chicken-and-tofu-breakfast-burrito.jpg",
+  "ultimate chia and oat protein power bowl": "/images/recipes/ultimate-chia-and-oat-protein-power-bowl.jpg",
+  "crispy tofu and edamame scramble toast": "/images/recipes/crispy-tofu-and-edamame-scramble-toast.jpg",
+  "savory smoked salmon and greek yogurt toast": "/images/recipes/savory-smoked-salmon-and-greek-yogurt-toast.jpg",
+  "high protein tuna and avocado breakfast bowl": "/images/recipes/high-protein-tuna-and-avocado-breakfast-bowl.jpg",
+  "creamy berry and cottage cheese power bowl": "/images/recipes/creamy-berry-and-cottage-cheese-power-bowl.jpg",
+  "smoky tempeh breakfast hash": "/images/recipes/smoky-tempeh-breakfast-hash.jpg",
+  "sweet greek yogurt and tempeh crunch parfait": "/images/recipes/sweet-greek-yogurt-and-tempeh-crunch-parfait.jpg",
+  "savory tofu and edamame quinoa bowl": "/images/recipes/savory-tofu-and-edamame-quinoa-bowl.jpg",
+  "warm chicken and quinoa soy porridge": "/images/recipes/warm-chicken-and-quinoa-soy-porridge.jpg",
+  "high protein soy and edamame smoothie": "/images/recipes/high-protein-soy-and-edamame-smoothie.jpg",
+  "bubur ayam suwir dan orak arik tempe tahu": "/images/recipes/bubur-ayam-suwir-dan-orak-arik-tempe-tahu.jpg",
+  "greek yogurt oat and chia bowl": "/images/recipes/greek-yogurt-oat-and-chia-bowl.jpg",
+  "nasi merah ayam suwir tuna tahu tempe": "/images/recipes/nasi-merah-ayam-suwir-tuna-tahu-tempe.jpg"
 };
 
 export function normalizeRecipeName(name: string): string {
