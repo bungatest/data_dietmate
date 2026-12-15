@@ -55,3 +55,23 @@ button {
     border-inline: 1px solid rgba(40, 84, 60, 0.05);
   }
 }
+
+@keyframes progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+.progress-shimmer {
+  animation: progress-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-shimmer {
+    animation: none;
+    display: none;
+  }
+}

@@ -23,11 +23,34 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Terjadi kesalahan saat membuat meal plan.";
 }
 
+const MAX_FAKE_PROGRESS = 94;
+
 export function GeneratingScreen() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [progress, setProgress] = useState(8);
   const requestStarted = useRef(false);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (error) return;
+    setProgress(8);
+    const interval = setInterval(() => {
+      setProgress((prev) => {
+        if (prev >= MAX_FAKE_PROGRESS) return prev;
+        const step = Math.max(0.25, (MAX_FAKE_PROGRESS - prev) * 0.06);
+        return Math.min(MAX_FAKE_PROGRESS, prev + step);
+      });
+    }, 300);
+    return () => clearInterval(interval);
+  }, [attempt, error]);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, []);
 
   const run = useCallback(async () => {
     if (requestStarted.current) return;
@@ -52,7 +75,14 @@ export function GeneratingScreen() {
     try {
       const result = await generateMealPlan({ profile, preferences });
       saveMealPlan(result);
-      router.replace("/dashboard");
+      setProgress(100);
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      navTimerRef.current = setTimeout(
+        () => router.replace("/dashboard"),
+        reducedMotion ? 50 : 400
+      );
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 401) {
         // Token tidak ada/kedaluwarsa: "Coba Lagi" tidak akan berhasil, arahkan ke login.
@@ -99,8 +129,22 @@ export function GeneratingScreen() {
           <p className="mt-3 max-w-[290px] text-sm leading-6 text-gray-500">
             DietMate sedang memilih menu berdasarkan profil, tujuan, dan preferensimu.
           </p>
-          <div className="mt-8 h-1.5 w-full max-w-[250px] overflow-hidden rounded-full bg-gray-100">
-            <div className="h-full w-2/3 animate-pulse rounded-full bg-dietmate-accent" />
+          <div
+            role="progressbar"
+            aria-label="Membuat meal plan"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress)}
+            className="mt-8 h-1.5 w-full max-w-[250px] overflow-hidden rounded-full bg-gray-100"
+          >
+            <div
+              style={{ width: `${progress}%` }}
+              className="relative h-full overflow-hidden rounded-full bg-dietmate-accent transition-[width] duration-500 ease-out motion-reduce:transition-none"
+            >
+              {progress < 100 && (
+                <span className="progress-shimmer pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+              )}
+            </div>
           </div>
           <p className="mt-5 text-[10px] text-gray-400">
             Proses ini bisa memakan waktu hingga 1 menit.
