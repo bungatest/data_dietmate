@@ -14,13 +14,11 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setNotice("");
     setBusy(true);
 
     try {
@@ -105,17 +103,6 @@ export function LoginForm() {
           </label>
         </div>
 
-        <div className="mt-3 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setNotice("Fitur lupa kata sandi akan dihubungkan setelah endpoint pemulihan akun tersedia di FastAPI.")}
-            className="text-[10px] font-medium text-gray-500 hover:text-dietmate-dark"
-          >
-            Lupa Kata Sandi?
-          </button>
-        </div>
-
-        {notice && <p className="mt-3 rounded-xl bg-dietmate-light px-3 py-2 text-[10px] leading-4 text-dietmate-dark">{notice}</p>}
         {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-[10px] leading-4 text-red-700">{error}</p>}
 
         <div className="mt-7">
